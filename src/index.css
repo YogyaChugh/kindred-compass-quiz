@@ -1,0 +1,102 @@
+@import url('https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,600;0,700;1,400;1,600&family=Urbanist:wght@300;400;500;600;700&display=swap');
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --background: 340 40% 98%;
+    --foreground: 0 0% 13%;
+
+    --card: 0 0% 98%;
+    --card-foreground: 0 0% 13%;
+
+    --popover: 0 0% 98%;
+    --popover-foreground: 0 0% 13%;
+
+    --primary: 340 82% 52%;
+    --primary-foreground: 0 0% 100%;
+
+    --secondary: 340 60% 94%;
+    --secondary-foreground: 340 60% 30%;
+
+    --muted: 340 20% 95%;
+    --muted-foreground: 0 0% 45%;
+
+    --accent: 340 50% 92%;
+    --accent-foreground: 340 50% 30%;
+
+    --destructive: 0 84.2% 60.2%;
+    --destructive-foreground: 0 0% 100%;
+
+    --border: 340 20% 90%;
+    --input: 340 20% 90%;
+    --ring: 340 82% 52%;
+
+    --radius: 0.75rem;
+
+    --gradient-warm: linear-gradient(135deg, hsl(340 82% 52% / 0.08), hsl(340 60% 94% / 0.6), hsl(0 0% 99% / 0.4));
+    --gradient-hero: linear-gradient(160deg, hsl(340 40% 98%), hsl(340 50% 95%), hsl(340 30% 97%), hsl(340 40% 98%));
+    --gradient-chat-user: linear-gradient(135deg, hsl(340 82% 52%), hsl(340 70% 58%));
+    --gradient-chat-bot: linear-gradient(135deg, hsl(0 0% 98%), hsl(340 30% 96%));
+
+    --font-display: 'Cormorant Garamond', 'Georgia', serif;
+    --font-body: 'Urbanist', 'Segoe UI', sans-serif;
+
+    --shadow-soft: 0 4px 24px -4px hsl(340 82% 52% / 0.12);
+    --shadow-card: 0 2px 16px -2px hsl(0 0% 13% / 0.06);
+
+    --sidebar-background: 0 0% 98%;
+    --sidebar-foreground: 240 5.3% 26.1%;
+    --sidebar-primary: 240 5.9% 10%;
+    --sidebar-primary-foreground: 0 0% 98%;
+    --sidebar-accent: 240 4.8% 95.9%;
+    --sidebar-accent-foreground: 240 5.9% 10%;
+    --sidebar-border: 220 13% 91%;
+    --sidebar-ring: 217.2 91.2% 59.8%;
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+
+  body {
+    @apply bg-background text-foreground;
+    font-family: var(--font-body);
+  }
+
+  h1, h2, h3, h4, h5, h6 {
+    font-family: var(--font-display);
+    font-weight: 700;
+  }
+}
+
+@layer utilities {
+  .font-display {
+    font-family: var(--font-display);
+  }
+  .font-body {
+    font-family: var(--font-body);
+  }
+  .bg-gradient-warm {
+    background: var(--gradient-warm);
+  }
+  .bg-gradient-hero {
+    background: var(--gradient-hero);
+  }
+  .bg-gradient-chat-user {
+    background: var(--gradient-chat-user);
+  }
+  .bg-gradient-chat-bot {
+    background: var(--gradient-chat-bot);
+  }
+  .shadow-soft {
+    box-shadow: var(--shadow-soft);
+  }
+  .shadow-card {
+    box-shadow: var(--shadow-card);
+  }
+}
