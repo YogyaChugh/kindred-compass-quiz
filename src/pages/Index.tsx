@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Heart, ArrowRight, Shield, Brain } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -6,6 +7,7 @@ import ChatInterface from '@/components/ChatInterface';
 
 const Index = () => {
   const [sessionId, setSessionId] = useState<string | null>(null);
+  const navigate = useNavigate();
 
   const startChat = () => {
     setSessionId(crypto.randomUUID());
@@ -48,13 +50,21 @@ const Index = () => {
                 Discover what you truly seek in love.
               </p>
 
-              <Button
-                onClick={startChat}
-                className="rounded-full px-8 py-6 text-base font-body font-medium bg-primary hover:bg-primary/90 text-primary-foreground shadow-soft transition-all hover:shadow-lg hover:scale-[1.02] active:scale-[0.98]"
-              >
-                Start Chat
-                <ArrowRight className="ml-2 h-4 w-4" />
-              </Button>
+              <div className="flex flex-col items-center gap-3">
+                <Button
+                  onClick={() => navigate('/quiz')}
+                  className="rounded-full px-8 py-6 text-base font-body font-medium bg-primary hover:bg-primary/90 text-primary-foreground shadow-soft transition-all hover:shadow-lg hover:scale-[1.02] active:scale-[0.98]"
+                >
+                  Take the 60-second quiz
+                  <ArrowRight className="ml-2 h-4 w-4" />
+                </Button>
+                <button
+                  onClick={startChat}
+                  className="font-body text-sm font-medium text-primary min-h-[44px] px-3"
+                >
+                  Or talk it through in a chat
+                </button>
+              </div>
             </motion.div>
 
             <motion.div
