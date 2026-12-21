@@ -1,11 +1,7 @@
 import { useState } from 'react';
 import { Copy } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { sentence, type QuizResult } from '@/lib/quiz';
-
-export function shareText(result: QuizResult, link: string): string {
-  return `My dating pattern is ${result.name}: ${sentence(result.primary)} What's yours? ${link}`;
-}
+import { sentence, shareText, type QuizResult } from '@/lib/quiz';
 
 const PatternCard = ({ result }: { result: QuizResult }) => {
   const [note, setNote] = useState('');

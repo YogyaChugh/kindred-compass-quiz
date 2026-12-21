@@ -75,7 +75,7 @@ const Index = () => {
             >
               <div className="flex items-center gap-2 text-xs font-body">
                 <Shield className="h-3.5 w-3.5" />
-                <span>Private & Ephemeral</span>
+                <span>Anonymous, no sign-up</span>
               </div>
               <div className="flex items-center gap-2 text-xs font-body">
                 <Brain className="h-3.5 w-3.5" />

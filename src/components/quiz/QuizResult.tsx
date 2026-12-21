@@ -37,6 +37,7 @@ const FullRead = ({ result }: { result: QuizResult }) => (
 const QuizResultView = ({ result, path, referredBy, onRestart }: Props) => {
   const [email, setEmail] = useState('');
   const [consent, setConsent] = useState(false);
+  const [website, setWebsite] = useState('');
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const [lead, setLead] = useState<SavedLead | null>(null);
@@ -57,6 +58,7 @@ const QuizResultView = ({ result, path, referredBy, onRestart }: Props) => {
         datingStatus: path[0],
         answers: path,
         referredBy,
+        website,
       });
       setLead(saved);
     } catch (err) {
@@ -111,6 +113,17 @@ const QuizResultView = ({ result, path, referredBy, onRestart }: Props) => {
             />
             <span>Email me my read and occasional Meant2Bae updates. I can unsubscribe any time.</span>
           </label>
+          {/* Hidden from people; bots that fill it in are turned away by the server. */}
+          <input
+            type="text"
+            name="website"
+            tabIndex={-1}
+            autoComplete="off"
+            aria-hidden="true"
+            className="hidden"
+            value={website}
+            onChange={e => setWebsite(e.target.value)}
+          />
           {error && <p role="alert" className="font-body text-sm text-destructive">{error}</p>}
           <Button
             type="submit"

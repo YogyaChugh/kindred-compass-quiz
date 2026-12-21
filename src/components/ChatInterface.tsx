@@ -93,12 +93,10 @@ const ChatInterface = ({ sessionId }: ChatInterfaceProps) => {
         addBotMessage(content, 'analysis');
         setPhase('done');
 
-        // Save to DB
-        await supabase.from('chat_sessions').update({
-          completed_at: new Date().toISOString(),
-          answers: currentAnswers,
-          analysis: content,
-        }).eq('session_id', sessionId);
+        // Save to DB through the update-session function; visitors can't edit sessions directly.
+        await supabase.functions.invoke('update-session', {
+          body: { sessionId, completed: true, answers: currentAnswers, analysis: content },
+        });
 
         // Ask for feedback after a delay
         setTimeout(() => {
@@ -144,7 +142,7 @@ const ChatInterface = ({ sessionId }: ChatInterfaceProps) => {
         showTypingThenMessage("Thanks for letting me know. Take care of yourself 💛");
         setTimeout(() => setShowCta(true), 1500);
       }, 400);
-      await supabase.from('chat_sessions').update({ answers: newAnswers }).eq('session_id', sessionId);
+      await supabase.functions.invoke('update-session', { body: { sessionId, answers: newAnswers } });
       return;
     }
 
@@ -285,7 +283,7 @@ const ChatInterface = ({ sessionId }: ChatInterfaceProps) => {
 
       <div className="text-center pb-3">
         <span className="text-[10px] text-muted-foreground font-body">
-          Private & ephemeral
+          Anonymous: no sign-up, no name needed
         </span>
       </div>
     </div>

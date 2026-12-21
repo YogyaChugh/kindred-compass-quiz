@@ -1,4 +1,5 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
+import { cleanChatAnswers, cleanChatMessages, InputError } from "../_shared/validation.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -186,15 +187,16 @@ serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
 
   try {
-    const { messages, answers } = await req.json();
+    const body = await req.json();
+    // Only user/assistant turns, capped in number and length, so visitors can't inject
+    // their own system instructions or run up the AI bill with huge requests.
+    const messages = cleanChatMessages(body?.messages);
+    const { name, status } = cleanChatAnswers(body?.answers);
     const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY");
     if (!LOVABLE_API_KEY) throw new Error("LOVABLE_API_KEY not configured");
 
     // Log first 100 chars of system prompt to verify it's loading on every call
     console.log("SYSTEM PROMPT (first 100 chars):", PATTERN_GUIDE.substring(0, 100));
-
-    const name = answers?.name || "friend";
-    const status = answers?.q1 || "unknown";
 
     const contextMsg = `IMPORTANT CONTEXT: The app has ALREADY handled Step 1 (greeting) and Step 2 (asking their name and dating status). Do NOT repeat the greeting or ask their name again. Do NOT re-introduce yourself. The user's name is "${name}". Their dating status is "${status}". You are now in Step 3 — branch into the pattern tree based on their status. Pick up the conversation naturally from here. Ask ONE follow-up question at a time based on the pattern tree.`;
 
@@ -245,6 +247,12 @@ serve(async (req) => {
       headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
   } catch (e) {
+    if (e instanceof InputError) {
+      return new Response(JSON.stringify({ error: e.message }), {
+        status: 400,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
     console.error("chat-flow error:", e);
     return new Response(JSON.stringify({ error: e instanceof Error ? e.message : "Unknown error" }), {
       status: 500,
