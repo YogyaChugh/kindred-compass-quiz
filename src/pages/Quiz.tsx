@@ -1,105 +1,103 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { motion, AnimatePresence } from 'framer-motion';
-import { ArrowLeft, Heart } from 'lucide-react';
+import { Link, useLocation } from 'react-router-dom';
 import { getResult, nextQuestion, totalQuestions } from '@/lib/quiz';
 import { captureReferral } from '@/lib/referral';
 import QuizResultView from '@/components/quiz/QuizResult';
+import QuestionCard from '@/components/quiz/QuestionCard';
+import QuizTopBar from '@/components/quiz/QuizTopBar';
+import Wordmark from '@/components/quiz/Wordmark';
 
+/**
+ * The quiz is the landing page. Each screen renders straight from `path`. There are
+ * no exit animations or fade-ins on purpose: a screen that waits on an animation to
+ * appear can stay hidden if the animation never runs, and that showed as a blank page
+ * under the header at the end of the quiz.
+ */
 const Quiz = () => {
   const [path, setPath] = useState<string[]>([]);
   const [referredBy, setReferredBy] = useState<string | null>(null);
+  const { search } = useLocation();
 
   useEffect(() => {
-    setReferredBy(captureReferral());
-  }, []);
+    setReferredBy(captureReferral(search));
+  }, [search]);
+
+  useEffect(() => {
+    window.scrollTo?.({ top: 0 });
+  }, [path.length]);
 
   const question = nextQuestion(path);
   const result = useMemo(() => getResult(path), [path]);
   const total = totalQuestions(path);
-  const step = Math.min(path.length + 1, total);
 
   const answer = (value: string) => setPath(p => [...p, value]);
   const back = () => setPath(p => p.slice(0, -1));
   const restart = () => setPath([]);
 
-  return (
-    <div className="min-h-screen bg-gradient-hero">
-      <div className="max-w-xl mx-auto px-5 py-6 md:py-10">
-        <header className="flex items-center justify-between mb-8">
-          <Link to="/" className="flex items-center gap-2 text-foreground no-underline">
-            <span className="w-9 h-9 rounded-xl bg-gradient-chat-user flex items-center justify-center shadow-soft">
-              <Heart className="w-4 h-4 text-primary-foreground" />
-            </span>
-            <span className="font-body font-semibold">Kindred Compass</span>
-          </Link>
-          <span className="text-xs font-body text-muted-foreground">by Meant2Bae</span>
-        </header>
-
-        <AnimatePresence mode="wait">
-          {question ? (
-            <motion.section
-              key={`q-${path.length}`}
-              initial={{ opacity: 0, y: 16 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -12 }}
-              transition={{ duration: 0.25 }}
-              aria-live="polite"
-            >
-              <p className="text-sm font-body font-medium text-muted-foreground">
-                Question {step} of {total}
-              </p>
-              <div
-                className="h-1.5 rounded-full bg-secondary overflow-hidden mt-2"
-                role="progressbar"
-                aria-valuemin={0}
-                aria-valuemax={total}
-                aria-valuenow={path.length}
-              >
-                <div
-                  className="h-full bg-primary transition-all duration-300"
-                  style={{ width: `${(path.length / total) * 100}%` }}
-                />
-              </div>
-
-              <h1 className="font-display text-3xl md:text-4xl font-bold text-foreground leading-tight mt-6 mb-6">
-                {question.text}
+  if (path.length === 0 && question) {
+    return (
+      <main className="min-h-screen bg-background">
+        <div className="mx-auto max-w-6xl px-5 sm:px-8">
+          <header className="py-6">
+            <Wordmark />
+          </header>
+          <div className="grid gap-12 py-8 md:grid-cols-[1.1fr_1fr] md:items-center md:py-16">
+            <div className="animate-rise">
+              <h1 className="font-display text-5xl sm:text-6xl md:text-7xl leading-[1.02] text-wine">
+                What's your dating pattern?
               </h1>
+              <p className="mt-6 text-lg sm:text-xl text-foreground/80 max-w-md leading-relaxed">
+                A one-minute check on why things keep ending the same way.
+              </p>
+              <p className="mt-4 font-hand text-2xl text-crimson">No judgment, just clarity.</p>
+              <p className="mt-6 text-sm text-muted-foreground">Pick an answer to begin. 4 questions, about a minute.</p>
+            </div>
+            <QuestionCard question={question} onAnswer={answer} variant="stacked" />
+          </div>
+          <footer className="border-t border-border py-6 text-sm text-muted-foreground flex flex-wrap gap-x-6 gap-y-2 justify-between">
+            <Link to="/chat" className="text-wine underline underline-offset-4 decoration-wine/30 hover:decoration-wine">
+              Rather talk it through? Chat with the pattern checker
+            </Link>
+            <span>Kindred Compass by Meant2Bae</span>
+          </footer>
+        </div>
+      </main>
+    );
+  }
 
-              <div className="grid gap-3">
-                {question.options.map(opt => (
-                  <button
-                    key={opt.value}
-                    onClick={() => answer(opt.value)}
-                    className="text-left font-body text-base px-5 py-4 min-h-[52px] rounded-2xl border border-primary/15 bg-card hover:border-primary/50 hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring transition-colors shadow-card"
-                  >
-                    {opt.label}
-                  </button>
-                ))}
-              </div>
-
-              {path.length > 0 && (
-                <button
-                  onClick={back}
-                  className="mt-6 inline-flex items-center gap-1.5 text-sm font-body font-medium text-primary min-h-[44px]"
-                >
-                  <ArrowLeft className="w-4 h-4" /> Back
-                </button>
-              )}
-            </motion.section>
-          ) : result ? (
-            <motion.section
-              key="result"
-              initial={{ opacity: 0, y: 16 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.35 }}
-            >
-              <QuizResultView result={result} path={path} referredBy={referredBy} onRestart={restart} />
-            </motion.section>
-          ) : null}
-        </AnimatePresence>
+  return (
+    <main className="min-h-screen bg-background">
+      <div className="mx-auto max-w-5xl px-5 sm:px-8 py-6">
+        {question ? (
+          <>
+            <QuizTopBar step={path.length + 1} total={total} onBack={back} />
+            <div className="py-10 md:py-20" key={path.length}>
+              <QuestionCard question={question} onAnswer={answer} />
+            </div>
+          </>
+        ) : result ? (
+          <>
+            <header className="flex items-center justify-between">
+              <Wordmark className="text-xl" />
+              <button onClick={restart} className="text-sm text-muted-foreground hover:text-foreground min-h-[44px]">
+                Take it again
+              </button>
+            </header>
+            <div className="py-8 md:py-14">
+              <QuizResultView result={result} path={path} referredBy={referredBy} />
+            </div>
+          </>
+        ) : (
+          <div className="py-24 text-center animate-rise" role="alert">
+            <h1 className="font-display text-4xl text-wine">Something went wrong with that answer.</h1>
+            <p className="mt-4 text-muted-foreground">Your answers weren't saved. It takes about a minute to start again.</p>
+            <button onClick={restart} className="mt-8 rounded-full bg-wine px-7 py-3 text-primary-foreground min-h-[48px]">
+              Start again
+            </button>
+          </div>
+        )}
       </div>
-    </div>
+    </main>
   );
 };
 

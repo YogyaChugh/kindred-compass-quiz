@@ -1,51 +1,53 @@
-@import url('https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,600;0,700;1,400;1,600&family=Urbanist:wght@300;400;500;600;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Caveat:wght@500;600&family=Figtree:wght@400;500;600;700&family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,500;0,9..144,600;1,9..144,400&display=swap');
 
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
+/* Meant2Bae house style: warm paper, deep wine cards, crimson wordmark. */
 @layer base {
   :root {
-    --background: 340 40% 98%;
-    --foreground: 0 0% 13%;
+    --background: 15 22% 95%;
+    --foreground: 345 10% 11%;
 
-    --card: 0 0% 98%;
-    --card-foreground: 0 0% 13%;
+    --card: 0 0% 100%;
+    --card-foreground: 345 10% 11%;
 
-    --popover: 0 0% 98%;
-    --popover-foreground: 0 0% 13%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 345 10% 11%;
 
-    --primary: 340 82% 52%;
-    --primary-foreground: 0 0% 100%;
+    --primary: 342 58% 21%;
+    --primary-foreground: 15 30% 97%;
 
-    --secondary: 340 60% 94%;
-    --secondary-foreground: 340 60% 30%;
+    --secondary: 350 22% 90%;
+    --secondary-foreground: 342 58% 21%;
 
-    --muted: 340 20% 95%;
-    --muted-foreground: 0 0% 45%;
+    --muted: 10 16% 91%;
+    --muted-foreground: 345 6% 38%;
 
-    --accent: 340 50% 92%;
-    --accent-foreground: 340 50% 30%;
+    --accent: 350 30% 92%;
+    --accent-foreground: 342 58% 21%;
 
-    --destructive: 0 84.2% 60.2%;
+    --destructive: 0 72% 45%;
     --destructive-foreground: 0 0% 100%;
 
-    --border: 340 20% 90%;
-    --input: 340 20% 90%;
-    --ring: 340 82% 52%;
+    --border: 350 16% 86%;
+    --input: 350 16% 82%;
+    --ring: 341 77% 31%;
 
-    --radius: 0.75rem;
+    --radius: 1rem;
 
-    --gradient-warm: linear-gradient(135deg, hsl(340 82% 52% / 0.08), hsl(340 60% 94% / 0.6), hsl(0 0% 99% / 0.4));
-    --gradient-hero: linear-gradient(160deg, hsl(340 40% 98%), hsl(340 50% 95%), hsl(340 30% 97%), hsl(340 40% 98%));
-    --gradient-chat-user: linear-gradient(135deg, hsl(340 82% 52%), hsl(340 70% 58%));
-    --gradient-chat-bot: linear-gradient(135deg, hsl(0 0% 98%), hsl(340 30% 96%));
+    --wine: 342 58% 21%;
+    --wine-deep: 342 60% 16%;
+    --wine-soft: 342 30% 75%;
+    --crimson: 341 77% 31%;
 
-    --font-display: 'Cormorant Garamond', 'Georgia', serif;
-    --font-body: 'Urbanist', 'Segoe UI', sans-serif;
+    --gradient-hero: linear-gradient(180deg, hsl(15 22% 95%), hsl(15 22% 95%));
+    --gradient-chat-user: linear-gradient(135deg, hsl(342 58% 21%), hsl(341 60% 28%));
+    --gradient-chat-bot: linear-gradient(135deg, hsl(0 0% 100%), hsl(15 30% 98%));
 
-    --shadow-soft: 0 4px 24px -4px hsl(340 82% 52% / 0.12);
-    --shadow-card: 0 2px 16px -2px hsl(0 0% 13% / 0.06);
+    --shadow-soft: 0 10px 30px -12px hsl(342 58% 21% / 0.35);
+    --shadow-card: 0 2px 14px -4px hsl(345 10% 11% / 0.08);
 
     --sidebar-background: 0 0% 98%;
     --sidebar-foreground: 240 5.3% 26.1%;
@@ -64,26 +66,17 @@
   }
 
   body {
-    @apply bg-background text-foreground;
-    font-family: var(--font-body);
+    @apply bg-background text-foreground font-body antialiased;
   }
 
   h1, h2, h3, h4, h5, h6 {
-    font-family: var(--font-display);
-    font-weight: 700;
+    @apply font-display;
+    font-weight: 400;
+    letter-spacing: -0.015em;
   }
 }
 
 @layer utilities {
-  .font-display {
-    font-family: var(--font-display);
-  }
-  .font-body {
-    font-family: var(--font-body);
-  }
-  .bg-gradient-warm {
-    background: var(--gradient-warm);
-  }
   .bg-gradient-hero {
     background: var(--gradient-hero);
   }
@@ -98,5 +91,12 @@
   }
   .shadow-card {
     box-shadow: var(--shadow-card);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
   }
 }

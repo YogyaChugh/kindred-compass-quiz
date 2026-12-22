@@ -1,0 +1,48 @@
+# Builds the quiz as a static site and publishes it with GitHub Pages.
+# Uses hash URLs (no server rewrites needed) and the local email stand-in, so the
+# public build holds no keys and never writes to Supabase. The chat screen says it's
+# switched off unless VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY secrets are set.
+name: Deploy preview to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npx vitest run
+      - run: npx vite build --base ./
+        env:
+          VITE_ROUTER: hash
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL || 'https://preview.invalid' }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY || 'preview-only' }}
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

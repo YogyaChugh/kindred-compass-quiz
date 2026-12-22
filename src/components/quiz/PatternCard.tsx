@@ -1,11 +1,10 @@
 import { useState } from 'react';
-import { Copy } from 'lucide-react';
-import { Button } from '@/components/ui/button';
 import { sentence, shareText, type QuizResult } from '@/lib/quiz';
+import { inviteLink } from '@/lib/referral';
 
-const PatternCard = ({ result }: { result: QuizResult }) => {
+const PatternCard = ({ result, inviteCode }: { result: QuizResult; inviteCode: string }) => {
   const [note, setNote] = useState('');
-  const link = `${window.location.origin}/quiz`;
+  const link = inviteLink(inviteCode);
 
   const copy = async () => {
     try {
@@ -17,25 +16,34 @@ const PatternCard = ({ result }: { result: QuizResult }) => {
   };
 
   return (
-    <section>
-      <h2 className="font-display text-3xl font-bold text-foreground mb-4">Your pattern card</h2>
-      <div
-        data-testid="pattern-card"
-        className="mx-auto w-full max-w-sm aspect-[9/14] rounded-3xl p-7 flex flex-col gap-3 text-primary-foreground shadow-soft"
-        style={{ background: 'linear-gradient(160deg, hsl(340 82% 52%), hsl(340 80% 64%) 55%, hsl(345 100% 85%))' }}
-      >
-        <p className="font-body text-sm font-semibold opacity-90">My dating pattern</p>
-        <p className="font-display text-5xl font-bold leading-none">{result.name}</p>
-        <p className="font-body text-lg font-medium leading-snug">{sentence(result.primary)}</p>
-        <div className="mt-auto rounded-2xl bg-white/20 p-4 font-body text-sm">
-          <span className="font-semibold">One thing to try:</span> {sentence(result.helps)}
-        </div>
-        <p className="font-body text-xs font-semibold opacity-90">Find yours at Kindred Compass by Meant2Bae</p>
+    <section className="grid gap-10 md:grid-cols-2 md:items-center">
+      <div>
+        <h2 className="font-display text-4xl sm:text-5xl text-wine leading-tight">Your pattern card</h2>
+        <p className="mt-4 text-foreground/80 text-lg max-w-md">
+          Sized for a story. Friends who take the quiz from your link get their own.
+        </p>
+        <button
+          onClick={copy}
+          className="mt-6 rounded-full bg-wine text-primary-foreground px-6 h-12 font-medium hover:bg-wine-deep"
+        >
+          Copy share text
+        </button>
+        {note && <p className="mt-3 text-sm text-muted-foreground" aria-live="polite">{note}</p>}
       </div>
-      <Button onClick={copy} variant="outline" className="mt-4 w-full rounded-full h-12 font-body font-semibold">
-        <Copy className="w-4 h-4 mr-2" /> Copy share text
-      </Button>
-      {note && <p className="mt-2 text-center font-body text-sm text-muted-foreground" aria-live="polite">{note}</p>}
+      <div className="relative mx-auto w-full max-w-[320px]">
+        <div aria-hidden className="absolute inset-0 translate-x-2 translate-y-3 rotate-[4deg] rounded-[28px] bg-crimson" />
+        <div
+          data-testid="pattern-card"
+          className="relative -rotate-[2deg] aspect-[9/14] rounded-[28px] bg-wine p-7 flex flex-col text-primary-foreground shadow-soft"
+        >
+          <p className="font-display text-lg text-wine-soft">Meant2Bae</p>
+          <p className="mt-auto text-sm text-wine-soft">My dating pattern</p>
+          <p className="mt-1 font-display text-[44px] leading-none">{result.name}</p>
+          <p className="mt-4 leading-snug">{sentence(result.primary)}</p>
+          <p className="mt-auto pt-6 font-hand text-2xl text-white/90 leading-tight">{sentence(result.helps)}</p>
+          <p className="mt-4 text-xs text-wine-soft">What's yours? Kindred Compass by Meant2Bae</p>
+        </div>
+      </div>
     </section>
   );
 };

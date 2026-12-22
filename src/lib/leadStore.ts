@@ -50,11 +50,20 @@ export function makeReferralCode(length = 8): string {
 export const LOCAL_LEADS_KEY = "kc_leads_v1";
 
 export class LocalLeadStore implements LeadStore {
-  constructor(private storage: Storage | undefined = globalThis.localStorage) {}
+  constructor(private storage?: Storage) {}
+
+  /** Some sandboxed frames throw on any touch of localStorage, so look it up lazily. */
+  private get store(): Storage | undefined {
+    try {
+      return this.storage ?? globalThis.localStorage;
+    } catch {
+      return undefined;
+    }
+  }
 
   private read(): SavedLead[] {
     try {
-      return JSON.parse(this.storage?.getItem(LOCAL_LEADS_KEY) ?? "[]");
+      return JSON.parse(this.store?.getItem(LOCAL_LEADS_KEY) ?? "[]");
     } catch {
       return [];
     }
@@ -78,7 +87,7 @@ export class LocalLeadStore implements LeadStore {
     };
     const next = [...all.filter(l => l.email !== email), lead];
     try {
-      this.storage?.setItem(LOCAL_LEADS_KEY, JSON.stringify(next));
+      this.store?.setItem(LOCAL_LEADS_KEY, JSON.stringify(next));
     } catch {
       // Storage can be full or blocked; the flow still works for this visit.
     }

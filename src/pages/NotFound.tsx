@@ -1,4 +1,4 @@
-import { useLocation } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { useEffect } from "react";
 
 const NotFound = () => {
@@ -9,15 +9,15 @@ const NotFound = () => {
   }, [location.pathname]);
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-muted">
-      <div className="text-center">
-        <h1 className="mb-4 text-4xl font-bold">404</h1>
-        <p className="mb-4 text-xl text-muted-foreground">Oops! Page not found</p>
-        <a href="/" className="text-primary underline hover:text-primary/90">
-          Return to Home
-        </a>
+    <main className="min-h-screen bg-background flex items-center justify-center px-6 text-center">
+      <div>
+        <p className="font-display text-2xl text-crimson">Meant2Bae</p>
+        <h1 className="mt-6 font-display text-5xl text-wine">This page isn't here.</h1>
+        <Link to="/" className="mt-8 inline-block rounded-full bg-wine px-7 py-3 text-primary-foreground">
+          Take the quiz
+        </Link>
       </div>
-    </div>
+    </main>
   );
 };
 

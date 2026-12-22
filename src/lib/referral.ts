@@ -12,6 +12,11 @@ export function captureReferral(search: string = window.location.search): string
   }
 }
 
-export function inviteLink(code: string, origin: string = window.location.origin): string {
-  return `${origin}/quiz?ref=${encodeURIComponent(code)}`;
+/** A link to the quiz with the visitor's invite code, for hash or normal URLs. */
+export function inviteLink(
+  code: string,
+  origin: string = window.location.origin,
+  base: string = import.meta.env.VITE_ROUTER === "hash" ? `${window.location.pathname}#` : "",
+): string {
+  return `${origin}${base}/quiz?ref=${encodeURIComponent(code)}`;
 }

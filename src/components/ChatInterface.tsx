@@ -183,7 +183,7 @@ const ChatInterface = ({ sessionId }: ChatInterfaceProps) => {
   const showFeedbackMCQ = !isTyping && phase === 'done' && currentQuestionId === 'feedback' && currentQuestion?.type === 'mcq';
 
   return (
-    <div className="flex flex-col h-[calc(100vh-2rem)] max-w-3xl mx-auto">
+    <div className="flex flex-col h-[calc(100vh-4.5rem)] max-w-3xl mx-auto">
       <div ref={scrollRef} className="flex-1 overflow-y-auto px-4 py-6 space-y-1">
         {messages.map(msg => (
           <MessageBubble key={msg.id} message={msg} />
@@ -191,8 +191,7 @@ const ChatInterface = ({ sessionId }: ChatInterfaceProps) => {
 
         {isTyping && (
           <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
+            initial={false}
             className="flex justify-start mb-4"
           >
             <div className="bg-gradient-chat-bot border border-border/50 rounded-2xl rounded-bl-md px-6 py-4 shadow-card">
@@ -214,7 +213,7 @@ const ChatInterface = ({ sessionId }: ChatInterfaceProps) => {
       <AnimatePresence>
         {(showMCQ || showFeedbackMCQ) && currentQuestion?.options && (
           <motion.div
-            initial={{ opacity: 0, y: 20 }}
+            initial={{ y: 20 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 10 }}
             className="px-4 pb-3"
@@ -237,7 +236,7 @@ const ChatInterface = ({ sessionId }: ChatInterfaceProps) => {
 
       {showTextInput && (
         <motion.form
-          initial={{ opacity: 0, y: 10 }}
+          initial={{ y: 10 }}
           animate={{ opacity: 1, y: 0 }}
           onSubmit={handleSubmit}
           className="px-4 pb-4"
@@ -265,7 +264,7 @@ const ChatInterface = ({ sessionId }: ChatInterfaceProps) => {
       <AnimatePresence>
         {showCta && (
           <motion.div
-            initial={{ opacity: 0, y: 15 }}
+            initial={{ y: 15 }}
             animate={{ opacity: 1, y: 0 }}
             className="px-4 pb-4 flex justify-center"
           >
