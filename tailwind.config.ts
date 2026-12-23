@@ -1,6 +1,8 @@
 import type { Config } from "tailwindcss";
 
 export default {
+  // On phones a tapped button can keep its hover colour; only apply hover styles where a real pointer can hover.
+  future: { hoverOnlyWhenSupported: true },
   darkMode: ["class"],
   content: ["./pages/**/*.{ts,tsx}", "./components/**/*.{ts,tsx}", "./app/**/*.{ts,tsx}", "./src/**/*.{ts,tsx}"],
   prefix: "",

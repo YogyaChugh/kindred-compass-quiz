@@ -79,7 +79,7 @@ const CardQuiz = () => {
                 <button
                   key={o.value}
                   onClick={() => quiz.answer(o.value)}
-                  className="flex items-center rounded-2xl bg-white shadow-card px-5 py-3 text-left text-base sm:text-lg leading-snug text-foreground min-h-[84px] hover:bg-wine hover:text-primary-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wine focus-visible:ring-offset-2 focus-visible:ring-offset-background transition-colors"
+                  className="flex items-center rounded-2xl bg-white shadow-card px-5 py-3 text-left text-base sm:text-lg leading-snug text-foreground min-h-[84px] hover:bg-wine hover:text-primary-foreground active:bg-wine active:text-primary-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wine focus-visible:ring-offset-2 focus-visible:ring-offset-background transition-colors"
                 >
                   {o.label}
                 </button>
@@ -105,7 +105,7 @@ const CardQuiz = () => {
           <div data-testid="result" className="pb-16">
             <button
               onClick={() => setTurned(t => !t)}
-              aria-label={turned ? 'Turn the card back' : 'Turn the card over'}
+              aria-label={turned ? 'Show the pattern name again' : 'Read what your pattern means'}
               key={turned ? 'back' : 'front'}
               className="animate-rise mt-4 w-full aspect-[3/4] rounded-[28px] bg-wine text-primary-foreground p-8 flex flex-col text-left shadow-soft"
             >
