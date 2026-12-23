@@ -21,12 +21,12 @@ select pg_temp.try('visitor sets a system message', $q$insert into public.chat_m
 select pg_temp.try('visitor sets analysis while starting a session', $q$insert into public.chat_sessions (session_id, analysis) values ('33333333-3333-4333-8333-333333333333','fake')$q$, :expect_read);
 select pg_temp.try('visitor deletes messages', 'delete from public.chat_messages', false);
 select pg_temp.try('visitor reads leads', 'select * from public.leads', false);
-select pg_temp.try('visitor inserts a lead', $q$insert into public.leads (email, source, consent, referral_code) values ('a@b.co','quiz',true,'abcd1234')$q$, false);
+select pg_temp.try('visitor inserts a lead', $q$insert into public.leads (email, variant) values ('a@b.co','v1')$q$, false);
 reset role;
 set role service_role;
-select pg_temp.try('server saves a lead', $q$insert into public.leads (email, source, consent, referral_code) values ('maya@example.com','quiz',true,'abcd1234')$q$, true);
-select pg_temp.try('server saves a lead without consent', $q$insert into public.leads (email, source, consent, referral_code) values ('x@example.com','quiz',false,'abcd9999')$q$, false);
-select pg_temp.try('server saves an uppercase duplicate email', $q$insert into public.leads (email, source, consent, referral_code) values ('MAYA@example.com','quiz',true,'zzzz1234')$q$, false);
+select pg_temp.try('server saves a lead', $q$insert into public.leads (email, variant) values ('maya@example.com','v1')$q$, true);
+select pg_temp.try('server saves a lead from an unknown version', $q$insert into public.leads (email, variant) values ('x@example.com','v9')$q$, false);
+select pg_temp.try('server saves an uppercase duplicate email', $q$insert into public.leads (email, variant) values ('MAYA@example.com','v2')$q$, false);
 select pg_temp.try('server finishes a session', $q$update public.chat_sessions set analysis='read', completed_at=now() where session_id='22222222-2222-4222-8222-222222222222'$q$, true);
 select pg_temp.try('server reads leads', 'select * from public.leads', true);
 reset role;

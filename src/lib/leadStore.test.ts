@@ -1,51 +1,36 @@
-import { describe, it, expect, beforeEach } from "vitest";
-import { LOCAL_LEADS_KEY, LocalLeadStore, isValidEmail, makeReferralCode } from "./leadStore";
-import { captureReferral, inviteLink } from "./referral";
+import { describe, it, expect, vi, afterEach } from "vitest";
+import { ApiLeadStore, LocalLeadStore, LOCAL_LEADS_KEY, isValidEmail } from "./leadStore";
 
-describe("local lead store", () => {
-  beforeEach(() => localStorage.clear());
+const lead = { email: " Maya@Example.com ", variant: "v1", patternKey: "A1/no_spark", patternName: "The Spark Seeker", answers: ["a", "A1"] };
 
-  it("saves a quiz lead with a referral code", async () => {
-    const store = new LocalLeadStore(localStorage);
-    const lead = await store.save({ email: " Maya@Example.com ", consent: true, source: "quiz", patternKey: "A2/chase/focus_on_them" });
-    expect(lead.email).toBe("maya@example.com");
-    expect(lead.referralCode).toMatch(/^[a-z0-9]{8}$/);
-    expect(JSON.parse(localStorage.getItem(LOCAL_LEADS_KEY)!)).toHaveLength(1);
+afterEach(() => vi.restoreAllMocks());
+
+describe("lead stores", () => {
+  it("checks email addresses", () => {
+    expect(isValidEmail("maya@example.com")).toBe(true);
+    expect(isValidEmail("maya@example")).toBe(false);
+    expect(isValidEmail(`${"a".repeat(250)}@b.co`)).toBe(false);
   });
 
-  it("keeps one record per email and the same referral code on the waitlist step", async () => {
-    const store = new LocalLeadStore(localStorage);
-    const first = await store.save({ email: "a@b.co", consent: true, source: "quiz" });
-    const second = await store.save({ ...first, source: "waitlist" });
-    expect(second.referralCode).toBe(first.referralCode);
-    expect(second.source).toBe("waitlist");
-    expect(JSON.parse(localStorage.getItem(LOCAL_LEADS_KEY)!)).toHaveLength(1);
+  it("local preview keeps the email in this browser and says nothing was sent", async () => {
+    localStorage.clear();
+    const out = await new LocalLeadStore().save(lead);
+    expect(out.saved).toBe(false);
+    expect(out.note).toMatch(/Nothing was sent/);
+    expect(JSON.parse(localStorage.getItem(LOCAL_LEADS_KEY)!)[0].email).toBe("maya@example.com");
   });
 
-  it("refuses a bad email or missing consent", async () => {
-    const store = new LocalLeadStore(localStorage);
-    await expect(store.save({ email: "nope", consent: true, source: "quiz" })).rejects.toThrow();
-    await expect(store.save({ email: "a@b.co", consent: false, source: "quiz" })).rejects.toThrow();
-  });
-
-  it("validates emails", () => {
-    expect(isValidEmail("a@b.co")).toBe(true);
-    expect(isValidEmail("a@b")).toBe(false);
-    expect(makeReferralCode()).toHaveLength(8);
-  });
-});
-
-describe("referrals", () => {
-  beforeEach(() => sessionStorage.clear());
-
-  it("remembers a valid ref code and ignores junk", () => {
-    expect(captureReferral("?ref=abc123")).toBe("abc123");
-    expect(captureReferral("")).toBe("abc123");
-    sessionStorage.clear();
-    expect(captureReferral("?ref=<script>")).toBeNull();
-  });
-
-  it("builds an invite link to the quiz", () => {
-    expect(inviteLink("abc123", "https://example.com")).toBe("https://example.com/quiz?ref=abc123");
+  it("maps server answers to honest outcomes", async () => {
+    const store = new ApiLeadStore();
+    const reply = (status: number, body: unknown = {}) =>
+      vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(new Response(JSON.stringify(body), { status }));
+    reply(200, { saved: true, sent: false });
+    expect(await store.save(lead)).toEqual({ saved: true, sent: false });
+    reply(503);
+    expect((await store.save(lead)).note).toMatch(/isn't connected/);
+    reply(502);
+    expect((await store.save(lead)).saved).toBe(false);
+    vi.spyOn(globalThis, "fetch").mockRejectedValueOnce(new Error("offline"));
+    expect((await store.save(lead)).note).toMatch(/couldn't reach/);
   });
 });

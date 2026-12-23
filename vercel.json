@@ -4,5 +4,10 @@
   "installCommand": "npm ci",
   "buildCommand": "VITE_SUPABASE_URL=${VITE_SUPABASE_URL:-https://preview.invalid} VITE_SUPABASE_PUBLISHABLE_KEY=${VITE_SUPABASE_PUBLISHABLE_KEY:-preview-only} npx vite build",
   "outputDirectory": "dist",
-  "rewrites": [{ "source": "/(.*)", "destination": "/index.html" }]
+  "rewrites": [
+    {
+      "source": "/((?!api/).*)",
+      "destination": "/index.html"
+    }
+  ]
 }

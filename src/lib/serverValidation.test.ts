@@ -3,11 +3,9 @@ import {
   LIMITS,
   cleanChatAnswers,
   cleanChatMessages,
-  cleanLead,
   cleanSessionUpdate,
   deviceType,
   isUuid,
-  newReferralCode,
 } from "../../supabase/functions/_shared/validation";
 
 describe("chat-flow input checks", () => {
@@ -51,27 +49,10 @@ describe("update-session input checks", () => {
   });
 });
 
-describe("capture-lead input checks", () => {
-  const good = { email: " Maya@Example.com ", consent: true, source: "quiz", patternKey: "A2/chase/focus_on_them", answers: ["single", "A2"], referredBy: "ABC123" };
-
-  it("normalises a good lead", () => {
-    expect(cleanLead(good)).toMatchObject({ email: "maya@example.com", source: "quiz", referredBy: "abc123", answers: ["single", "A2"] });
-  });
-
-  it("turns away bots, bad emails, missing consent and odd values", () => {
-    expect(() => cleanLead({ ...good, website: "spam.example" })).toThrow();
-    expect(() => cleanLead({ ...good, email: "not-an-email" })).toThrow();
-    expect(() => cleanLead({ ...good, consent: "true" })).toThrow();
-    expect(() => cleanLead({ ...good, source: "admin" })).toThrow();
-    expect(cleanLead({ ...good, referredBy: "<script>", patternKey: "'; drop table leads;--" })).toMatchObject({ referredBy: null, patternKey: null });
-  });
-});
-
 describe("helpers", () => {
-  it("checks uuids, makes referral codes and reads device types", () => {
+  it("checks uuids, and reads device types", () => {
     expect(isUuid("22222222-2222-4222-8222-222222222222")).toBe(true);
     expect(isUuid("abc")).toBe(false);
-    expect(newReferralCode()).toMatch(/^[a-z0-9]{8}$/);
     expect(deviceType("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0)")).toBe("mobile");
     expect(deviceType("Mozilla/5.0 (iPad; CPU OS 17_0)")).toBe("tablet");
     expect(deviceType("Mozilla/5.0 (Windows NT 10.0)")).toBe("desktop");

@@ -1,5 +1,5 @@
-import { PATTERNS, type Pattern } from "../../supabase/functions/analyze-patterns/patterns";
-import { QUESTION_MAP } from "./questions";
+import { PATTERNS, type Pattern } from "../../supabase/functions/analyze-patterns/patterns.js";
+import { QUESTION_MAP } from "./questions.js";
 
 export interface QuizOption {
   value: string;

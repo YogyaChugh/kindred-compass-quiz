@@ -10,7 +10,7 @@
 --   * Answers, the final read and the completion time are written by the
 --     update-session Edge Function with the service role.
 --   * leads has row-level security on and no visitor rules at all; only the
---     capture-lead Edge Function (service role) can touch it.
+--     site's /api/lead function (service role key) can touch it.
 -- Existing rows are left as they are. See docs/security.md for the optional clean-up.
 
 -- 1. Chat sessions and messages: drop the open rules.
@@ -47,22 +47,18 @@ alter table public.chat_messages
 alter table public.chat_sessions
   add constraint chat_sessions_analysis_length check (analysis is null or char_length(analysis) <= 4000) not valid;
 
--- 2. Leads from the quiz and waitlist.
+-- 2. Emails from the quiz. Written only by the site's /api/lead function with the service
+-- role key. Visitors gave the email to receive their read and nothing else: there is no
+-- marketing opt-in, so these rows must not be used for newsletters.
 create table if not exists public.leads (
   id uuid primary key default gen_random_uuid(),
   email text not null unique check (email = lower(email) and char_length(email) <= 254 and email like '%_@_%._%'),
-  source text not null check (source in ('quiz', 'waitlist')),
-  consent boolean not null check (consent),
+  variant text not null check (variant in ('v1', 'v2', 'v3')),
   pattern_key text check (pattern_key is null or char_length(pattern_key) <= 120),
   pattern_name text check (pattern_name is null or char_length(pattern_name) <= 60),
-  dating_status text check (dating_status is null or char_length(dating_status) <= 32),
   answers jsonb not null default '[]'::jsonb,
-  referral_code text not null unique check (referral_code ~ '^[a-z0-9]{4,16}$'),
-  referred_by text check (referred_by is null or referred_by ~ '^[a-z0-9]{4,16}$'),
   created_at timestamptz not null default now()
 );
-
-create index if not exists leads_referred_by_idx on public.leads (referred_by);
 
 alter table public.leads enable row level security;
 revoke all on public.leads from anon, authenticated;

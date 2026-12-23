@@ -1,50 +1,43 @@
 /**
  * Where quiz emails go.
  *
- * By default this is a local stand-in: leads are kept in the visitor's own browser
- * (localStorage), so the flow can be built and reviewed without touching the live
- * Supabase project. Set VITE_LEAD_STORE=supabase to send them to the `capture-lead`
- * Edge Function instead. The `leads` table it writes to has no access rules for
- * visitors, so the public key in the page can never read emails back.
+ * By default the page posts to /api/lead, a server function on the same site. The
+ * server decides where the email is kept (see api/lead.ts), so no key ever reaches
+ * the browser. Set VITE_LEAD_STORE=local for static previews with no server: emails
+ * then stay in the visitor's own browser and nothing is sent anywhere.
+ *
+ * The email is asked for only to deliver the visitor's read. There is no opt-in to
+ * newsletters or marketing, so nothing here may be used for that.
  */
-
-export type LeadSource = "quiz" | "waitlist";
 
 export interface LeadInput {
   email: string;
-  source: LeadSource;
-  consent: boolean;
-  patternKey?: string;
-  patternName?: string;
-  datingStatus?: string;
-  answers?: string[];
-  referredBy?: string | null;
+  /** Which design the visitor used: v1, v2 or v3. */
+  variant: string;
+  patternKey: string;
+  patternName: string;
+  answers: string[];
   /** Hidden field that people never see. Bots fill it in; the server then refuses the lead. */
   website?: string;
 }
 
-export interface SavedLead extends LeadInput {
-  id: string;
-  referralCode: string;
-  createdAt: string;
+export interface SaveOutcome {
+  saved: boolean;
+  /** True only when the server says the read was emailed. */
+  sent?: boolean;
+  /** Why nothing was saved, in words the visitor can read. */
+  note?: string;
 }
 
 export interface LeadStore {
-  save(lead: LeadInput): Promise<SavedLead>;
+  save(lead: LeadInput): Promise<SaveOutcome>;
 }
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
 export function isValidEmail(email: string): boolean {
-  return EMAIL_RE.test(email.trim());
-}
-
-const CODE_CHARS = "abcdefghjkmnpqrstuvwxyz23456789";
-
-export function makeReferralCode(length = 8): string {
-  const bytes = new Uint8Array(length);
-  crypto.getRandomValues(bytes);
-  return Array.from(bytes, b => CODE_CHARS[b % CODE_CHARS.length]).join("");
+  const e = email.trim();
+  return e.length <= 254 && EMAIL_RE.test(e);
 }
 
 export const LOCAL_LEADS_KEY = "kc_leads_v1";
@@ -61,70 +54,45 @@ export class LocalLeadStore implements LeadStore {
     }
   }
 
-  private read(): SavedLead[] {
-    try {
-      return JSON.parse(this.store?.getItem(LOCAL_LEADS_KEY) ?? "[]");
-    } catch {
-      return [];
-    }
-  }
-
-  async save({ website, ...input }: LeadInput): Promise<SavedLead> {
+  async save({ website, ...input }: LeadInput): Promise<SaveOutcome> {
+    if (website) return { saved: false, note: "We couldn't save your email." };
     const email = input.email.trim().toLowerCase();
-    if (website) throw new Error("We couldn't save your email. Please try again.");
-    if (!isValidEmail(email)) throw new Error("Please enter a valid email address.");
-    if (!input.consent) throw new Error("Please tick the box so we can email you.");
-
-    const all = this.read();
-    const existing = all.find(l => l.email === email);
-    const lead: SavedLead = {
-      ...existing,
-      ...input,
-      email,
-      id: existing?.id ?? crypto.randomUUID(),
-      referralCode: existing?.referralCode ?? makeReferralCode(),
-      createdAt: existing?.createdAt ?? new Date().toISOString(),
-    };
-    const next = [...all.filter(l => l.email !== email), lead];
     try {
+      const all = JSON.parse(this.store?.getItem(LOCAL_LEADS_KEY) ?? "[]") as LeadInput[];
+      const next = [...all.filter(l => l.email !== email), { ...input, email }];
       this.store?.setItem(LOCAL_LEADS_KEY, JSON.stringify(next));
     } catch {
-      // Storage can be full or blocked; the flow still works for this visit.
+      // Storage can be full or blocked; the read still shows.
     }
-    return lead;
+    return { saved: false, note: "This preview keeps your email in this browser only. Nothing was sent." };
   }
 }
 
-/** Sends leads to the capture-lead Edge Function, which writes with the service role. */
-export class SupabaseLeadStore implements LeadStore {
-  async save(input: LeadInput): Promise<SavedLead> {
-    const email = input.email.trim().toLowerCase();
-    if (!isValidEmail(email)) throw new Error("Please enter a valid email address.");
-    if (!input.consent) throw new Error("Please tick the box so we can email you.");
-    const { supabase } = await import("@/integrations/supabase/client");
-    const { data, error } = await supabase.functions.invoke("capture-lead", {
-      body: {
-        email,
-        consent: input.consent,
-        source: input.source,
-        patternKey: input.patternKey,
-        patternName: input.patternName,
-        datingStatus: input.datingStatus,
-        answers: input.answers,
-        referredBy: input.referredBy,
-        website: input.website ?? "",
-      },
-    });
-    if (error || !data?.referralCode) throw new Error("We couldn't save your email. Please try again.");
-    return {
-      ...input,
-      email,
-      id: data.referralCode,
-      referralCode: data.referralCode,
-      createdAt: new Date().toISOString(),
-    };
+/** Posts to the site's own /api/lead function. */
+export class ApiLeadStore implements LeadStore {
+  constructor(private endpoint = "/api/lead") {}
+
+  async save(input: LeadInput): Promise<SaveOutcome> {
+    try {
+      const res = await fetch(this.endpoint, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ ...input, email: input.email.trim(), website: input.website ?? "" }),
+      });
+      if (res.ok) {
+        const body = (await res.json().catch(() => ({}))) as { saved?: boolean; sent?: boolean };
+        return { saved: body.saved === true, sent: body.sent === true };
+      }
+      if (res.status === 503) {
+        return { saved: false, note: "This version isn't connected yet, so your email wasn't saved and nothing was sent." };
+      }
+      if (res.status === 400) return { saved: false, note: "We couldn't save that email address." };
+      return { saved: false, note: "We couldn't save your email just now." };
+    } catch {
+      return { saved: false, note: "We couldn't reach the server, so your email wasn't saved." };
+    }
   }
 }
 
 export const leadStore: LeadStore =
-  import.meta.env.VITE_LEAD_STORE === "supabase" ? new SupabaseLeadStore() : new LocalLeadStore();
+  import.meta.env.VITE_LEAD_STORE === "local" ? new LocalLeadStore() : new ApiLeadStore();

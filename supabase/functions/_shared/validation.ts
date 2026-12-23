@@ -21,9 +21,6 @@ export const DATING_STATUSES = [
 ] as const;
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
-const CODE_RE = /^[a-z0-9]{4,16}$/;
-const PATH_RE = /^[A-Za-z0-9_/]{1,120}$/;
 
 export class InputError extends Error {}
 
@@ -89,50 +86,6 @@ export function cleanSessionUpdate(input: unknown): SessionUpdate {
   if (typeof b.analysis === "string") out.analysis = b.analysis.slice(0, LIMITS.maxAnalysisChars);
   if (b.completed === true) out.completed = true;
   return out;
-}
-
-export interface LeadRequest {
-  email: string;
-  source: "quiz" | "waitlist";
-  patternKey: string | null;
-  patternName: string | null;
-  datingStatus: string | null;
-  answers: string[];
-  referredBy: string | null;
-}
-
-/**
- * Checks a lead from the quiz. `website` is a hidden field people never see;
- * if it is filled in, the request came from a bot.
- */
-export function cleanLead(input: unknown): LeadRequest {
-  const b = (input && typeof input === "object" ? input : {}) as Record<string, unknown>;
-  if (typeof b.website === "string" && b.website.trim() !== "") throw new InputError("rejected");
-  const email = typeof b.email === "string" ? b.email.trim().toLowerCase() : "";
-  if (!email || email.length > LIMITS.maxEmailChars || !EMAIL_RE.test(email)) throw new InputError("bad email");
-  if (b.consent !== true) throw new InputError("consent required");
-  if (b.source !== "quiz" && b.source !== "waitlist") throw new InputError("bad source");
-  const str = (v: unknown, re: RegExp) => (typeof v === "string" && re.test(v) ? v : null);
-  const answers = Array.isArray(b.answers)
-    ? b.answers.filter((a): a is string => typeof a === "string" && /^[A-Za-z0-9_]{1,40}$/.test(a)).slice(0, 6)
-    : [];
-  return {
-    email,
-    source: b.source,
-    patternKey: str(b.patternKey, PATH_RE),
-    patternName: typeof b.patternName === "string" ? b.patternName.slice(0, 60) : null,
-    datingStatus: str(b.datingStatus, /^[a-z_]{1,32}$/),
-    answers,
-    referredBy: str(typeof b.referredBy === "string" ? b.referredBy.toLowerCase() : null, CODE_RE),
-  };
-}
-
-const CODE_CHARS = "abcdefghjkmnpqrstuvwxyz23456789";
-
-export function newReferralCode(length = 8): string {
-  const bytes = new Uint8Array(length);
-  crypto.getRandomValues(bytes);
-  return Array.from(bytes, b => CODE_CHARS[b % CODE_CHARS.length]).join("");
 }
 
 export function deviceType(userAgent: string): "mobile" | "tablet" | "desktop" {
