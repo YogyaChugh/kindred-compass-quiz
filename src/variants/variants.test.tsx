@@ -109,7 +109,7 @@ describe.each(VERSIONS)("%s", (_name, C, start) => {
     fireEvent.click(screen.getByRole("button", { name: /Back|Undo/ }));
     expect(screen.getAllByRole("button", { name: second }).length).toBeGreaterThan(0);
     allLabelPaths()[0].slice(1).forEach(pick);
-    fireEvent.click(screen.getByRole("button", { name: "Start over" }));
+    fireEvent.click(screen.getByRole("button", { name: /Start over|Take it again/ }));
     await waitFor(() => expect(screen.getByRole("button", { name: start })).toBeInTheDocument());
   });
 });
