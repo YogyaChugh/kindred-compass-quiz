@@ -141,7 +141,8 @@ const ConversationQuiz = () => {
         <div ref={endRef} />
       </div>
 
-      {/* Reply area: chips while asking, an email box once the result is in. */}
+      {/* Reply area: chips while asking, an email box once the result is in. Gone once the read is shown. */}
+      {!(finished && (unlock.unlocked || !result)) && (
       <div className="sticky bottom-0 bg-background/95 backdrop-blur border-t border-border">
         <div className="mx-auto max-w-xl px-5 py-4">
           {!started && (
@@ -194,6 +195,7 @@ const ConversationQuiz = () => {
           )}
         </div>
       </div>
+      )}
     </main>
   );
 };

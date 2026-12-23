@@ -265,7 +265,7 @@ export function getResult(path: string[]): QuizResult | null {
 }
 
 /** Adds a full stop unless the line already ends in one. */
-export const sentence = (s: string) => (/[.!?]$/.test(s.trim()) ? s.trim() : `${s.trim()}.`);
+export const sentence = (s: string) => (/[.!?]["'”’)]*$/.test(s.trim()) ? s.trim() : `${s.trim()}.`);
 
 /** The text people paste when they share their pattern card. */
 export function shareText(result: QuizResult, link: string): string {
