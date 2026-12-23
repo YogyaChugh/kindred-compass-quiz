@@ -4,9 +4,8 @@
 # switched off unless VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY secrets are set.
 name: Deploy preview to GitHub Pages
 
+# Runs only when started by hand: Pages needs a public repo or a paid plan.
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 permissions:
