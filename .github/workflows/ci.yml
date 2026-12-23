@@ -1,0 +1,27 @@
+# Runs the tests and a production build on every push and pull request. Deploys nothing.
+name: Test and build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npx tsc -p tsconfig.app.json --noEmit
+      - run: npx vitest run
+      - run: npx vite build
+        env:
+          VITE_SUPABASE_URL: https://preview.invalid
+          VITE_SUPABASE_PUBLISHABLE_KEY: preview-only
