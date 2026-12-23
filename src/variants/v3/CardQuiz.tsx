@@ -66,7 +66,7 @@ const CardQuiz = () => {
             </button>
             <div className="flex gap-2" aria-label={`Question ${quiz.step} of ${quiz.total}`} role="img">
               {Array.from({ length: quiz.total }, (_, i) => (
-                <span key={i} className={`h-2 w-2 rounded-full ${i < quiz.step ? 'bg-wine' : 'bg-secondary'}`} />
+                <span key={i} className={`h-2 w-2 rounded-full ${i < quiz.step ? 'bg-wine' : 'bg-wine/20'}`} />
               ))}
             </div>
             <span className="w-10" />
