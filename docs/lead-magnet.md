@@ -9,9 +9,9 @@ All three use the same questions, results and email step (`src/lib/useQuiz.ts`,
 | --- | --- | --- |
 | `/v1` | Editorial | Paper and big serif type. One line per screen, answers as a plain numbered list, result as a pull quote. |
 | `/v2` | Conversation | A short text thread. Meant2Bae asks, you tap replies, the result arrives as a message and the email goes in the reply box. |
-| `/v3` | Card | Full wine screens with big answer tiles. The pattern is dealt as a paper card you turn over. |
+| `/v3` | Card | Big answer tiles, one question at a time. The pattern is dealt as a wine card you turn over. Chosen on Dec 23 and shown at `/` too, in the colours of the design before the versions. |
 
-`/` lists the three. `/quiz` goes to `/v1`. `/chat` is the original AI chat, switched off on previews.
+`/` is the Card design. `/versions` lists the three. `/quiz` goes to `/`. `/chat` is the original AI chat, switched off on previews.
 
 There is no tick box. The email is asked for only to send the visitor their read, so it
 must not be used for newsletters or marketing.

@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 const VERSIONS = [
   { path: '/v1', name: 'Editorial', line: 'Paper and big type. One line per screen, answers as a plain list.' },
   { path: '/v2', name: 'Conversation', line: 'A short text thread. Tap replies, the result arrives as a message.' },
-  { path: '/v3', name: 'Card', line: 'Full wine screens with big tiles. Your pattern is dealt as a card.' },
+  { path: '/v3', name: 'Card', line: 'Big answer tiles, and your pattern is dealt as a card. Also the home page.' },
 ];
 
 /** Lists the designs side by side so they can be compared. */

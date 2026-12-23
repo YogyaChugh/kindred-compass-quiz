@@ -24,11 +24,13 @@ const App = () => (
       <ErrorBoundary>
       <Router>
         <Routes>
-          <Route path="/" element={<Versions />} />
+          {/* The card design is the home page; /versions lists all three to compare. */}
+          <Route path="/" element={<CardQuiz />} />
+          <Route path="/versions" element={<Versions />} />
           <Route path="/v1" element={<EditorialQuiz />} />
           <Route path="/v2" element={<ConversationQuiz />} />
           <Route path="/v3" element={<CardQuiz />} />
-          <Route path="/quiz" element={<Navigate to="/v1" replace />} />
+          <Route path="/quiz" element={<Navigate to="/" replace />} />
           <Route path="/chat" element={<Index />} />
           {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}
           <Route path="*" element={<NotFound />} />
