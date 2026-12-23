@@ -26,7 +26,7 @@ Keys never go in the page or the repo.
 | Step | Settings | Without them |
 | --- | --- | --- |
 | Keep the email in Supabase | `LEAD_STORE=supabase`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `LEADS_TABLE` (default `leads`) | Not saved |
-| Email the read | `MAIL_PROVIDER=resend`, `RESEND_API_KEY`, `MAIL_FROM` (a sender on a verified domain), `MAIL_REPLY_TO` (optional) | Not sent |
+| Email the read from Gmail | `MAIL_PROVIDER=gmail`, `GMAIL_EMAIL` (the sending address), `GMAIL_APP_PASSWORD` (a Google app password, not the account password), `MAIL_FROM_NAME` (optional, default "Teja from Meant2Bae"), `MAIL_REPLY_TO` (optional) | Not sent |
 | Links in the email | `SITE_URL` (optional, defaults to the site's own address) | |
 
 With neither set, the endpoint answers 503 and the page says the email wasn't saved and
@@ -38,8 +38,10 @@ variant, pattern_key, pattern_name, answers, created_at; no visitor access). It 
 to any live database.
 
 The email itself is built in `api/_lib/readEmail.ts` from the answers, worked out again on the
-server, so no text from the visitor's request goes into it. Resend is the one provider wired
-in; another goes in `pickMailer` in `api/_lib/destinations.ts`.
+server, so no text from the visitor's request goes into it. Gmail is sent through
+smtp.gmail.com on port 465 by a small sender in `api/_lib/smtp.ts`, with no extra package.
+`MAIL_PROVIDER=resend` (`RESEND_API_KEY`, `MAIL_FROM`) also works; other providers go in
+`pickMailer` in `api/_lib/destinations.ts`. Gmail accounts have a daily sending cap.
 
 Still to do before real traffic: a send limit per email and per visitor, since anyone can type
 someone else's address.

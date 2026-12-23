@@ -1,11 +1,14 @@
 import type { LeadRequest } from "./lead.js";
 import { readEmail } from "./readEmail.js";
+import { sendMail, type SmtpOptions } from "./smtp.js";
 
 /**
  * Where a lead is kept and how the read is emailed. Both are picked by server settings
  * (environment variables on Vercel), so they can be swapped without touching the page.
  *
  *   LEAD_STORE=supabase   SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, LEADS_TABLE (default "leads")
+ *   MAIL_PROVIDER=gmail   GMAIL_EMAIL, GMAIL_APP_PASSWORD, MAIL_FROM_NAME (default
+ *                         "Teja from Meant2Bae"), MAIL_REPLY_TO (optional)
  *   MAIL_PROVIDER=resend  RESEND_API_KEY, MAIL_FROM, MAIL_REPLY_TO (optional)
  *   SITE_URL              the site's own address, for links in the email (optional)
  *
@@ -56,7 +59,24 @@ export function pickStore(env: Env, f: Fetch = fetch): Store | null {
   };
 }
 
-export function pickMailer(env: Env, f: Fetch = fetch): Mailer | null {
+export function pickMailer(env: Env, f: Fetch = fetch, smtp: typeof sendMail = sendMail): Mailer | null {
+  if (env.MAIL_PROVIDER === "gmail") {
+    const user = env.GMAIL_EMAIL?.trim();
+    const pass = env.GMAIL_APP_PASSWORD?.replace(/\s+/g, "");
+    if (!user || !pass) return null;
+    const opts: SmtpOptions = { host: "smtp.gmail.com", port: 465, user, pass };
+    return {
+      name: "gmail",
+      send: (to, msg) =>
+        smtp(opts, {
+          fromName: env.MAIL_FROM_NAME || "Teja from Meant2Bae",
+          fromEmail: user,
+          to,
+          replyTo: env.MAIL_REPLY_TO,
+          ...msg,
+        }),
+    };
+  }
   if (env.MAIL_PROVIDER !== "resend") return null;
   const key = env.RESEND_API_KEY;
   const from = env.MAIL_FROM;
@@ -81,9 +101,9 @@ export function pickMailer(env: Env, f: Fetch = fetch): Mailer | null {
   };
 }
 
-export async function deliver(lead: LeadRequest, env: Env, siteUrl: string, f: Fetch = fetch) {
+export async function deliver(lead: LeadRequest, env: Env, siteUrl: string, f: Fetch = fetch, smtp: typeof sendMail = sendMail) {
   const store = pickStore(env, f);
-  const mailer = pickMailer(env, f);
+  const mailer = pickMailer(env, f, smtp);
   let saved = false;
   let sent = false;
   if (store) {
