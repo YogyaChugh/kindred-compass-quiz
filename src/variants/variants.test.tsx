@@ -13,7 +13,7 @@ Element.prototype.scrollIntoView = () => {};
 const VERSIONS: [string, ComponentType, string][] = [
   ["v1 editorial", EditorialQuiz, "Find your pattern"],
   ["v2 conversation", ConversationQuiz, "Okay, let's go"],
-  ["v3 card", CardQuiz, "Deal me in"],
+  ["v3 card", CardQuiz, "Find my pattern"],
 ];
 
 /** Every complete answer path, as option labels. */

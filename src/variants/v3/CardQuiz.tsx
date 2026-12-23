@@ -6,8 +6,8 @@ import { sentence } from '@/lib/quiz';
 import { Honeypot, SomethingWrong, StatusNote } from '@/variants/shared';
 
 /**
- * v3, Card: one centred question at a time with big answer tiles, and the result dealt
- * as a single card you turn over. The rest of the read sits under the card.
+ * v3, Card: one centred question at a time with same-size answer tiles, and the result
+ * shown as a single card you tap to read. The rest of the read sits under the card.
  * Colours follow the design before the versions: warm paper page, white answer tiles,
  * a deep wine card, crimson wordmark and the handwritten accent line.
  */
@@ -45,7 +45,7 @@ const CardQuiz = () => {
             onClick={() => setStarted(true)}
             className="mt-10 rounded-full bg-wine text-primary-foreground px-9 min-h-[52px] text-lg font-medium shadow-soft hover:bg-wine-deep"
           >
-            Deal me in
+            Find my pattern
           </button>
         </section>
       </main>
@@ -73,12 +73,13 @@ const CardQuiz = () => {
           </header>
           <section key={quiz.path.length} className="py-10 sm:py-16 animate-rise" aria-label={q.text}>
             <h1 className="font-display text-4xl sm:text-5xl leading-[1.1] text-center text-wine">{q.text}</h1>
-            <div className={`mt-10 grid gap-3 ${q.options.length > 3 ? 'sm:grid-cols-2' : ''}`}>
+            {/* One column, one height: every answer tile is the same size on every question. */}
+            <div className="mt-10 grid gap-3">
               {q.options.map(o => (
                 <button
                   key={o.value}
                   onClick={() => quiz.answer(o.value)}
-                  className="rounded-2xl bg-white shadow-card px-5 py-5 text-left text-lg text-foreground min-h-[64px] hover:bg-wine hover:text-primary-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wine focus-visible:ring-offset-2 focus-visible:ring-offset-background transition-colors"
+                  className="flex items-center rounded-2xl bg-white shadow-card px-5 py-3 text-left text-base sm:text-lg leading-snug text-foreground min-h-[84px] hover:bg-wine hover:text-primary-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wine focus-visible:ring-offset-2 focus-visible:ring-offset-background transition-colors"
                 >
                   {o.label}
                 </button>
@@ -119,7 +120,7 @@ const CardQuiz = () => {
                   <span className="mt-4 font-display text-4xl leading-tight">{result.name}</span>
                 </>
               )}
-              <span className="mt-6 text-sm text-wine-soft">{turned ? 'Tap to turn back' : 'Tap to turn over'}</span>
+              <span className="mt-6 text-sm text-wine-soft">{turned ? 'Tap to see the name again' : 'Tap to read what it means'}</span>
             </button>
             {/* Screen readers get the line whichever side is up. */}
             {!turned && <p className="sr-only">{sentence(result.primary)}</p>}
