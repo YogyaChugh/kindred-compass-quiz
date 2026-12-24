@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import Anthropic from "@anthropic-ai/sdk";
-import { haiku } from "./_lib/pattern/ai.js";
+import { connect, haiku } from "./_lib/pattern/ai.js";
 import { applyReply, hear, newChat, nextReply, type Ask, type Said } from "./_lib/pattern/turn.js";
 import { soundsUnsafe, SUPPORT_TEXT, type Chat } from "./_lib/pattern/engine.js";
 import { CAPS, pickCounter, rateLimits, type Counter } from "./_lib/pattern/limits.js";
@@ -29,7 +29,8 @@ export interface Deps {
   env: Env;
   counter: Counter | null;
   secret: string | null;
-  ask: () => Ask;
+  /** Null when no AI is connected. */
+  ask: Ask | null;
   now: () => number;
 }
 
@@ -76,8 +77,8 @@ export async function handle(request: Request, deps: Deps): Promise<Response> {
     }
     if (!body || typeof body !== "object") throw new Stop(400, "bad_request");
 
-    const { counter, secret, env, now } = deps;
-    if (!counter || !secret) throw new Stop(503, "not_connected");
+    const { counter, secret, env, now, ask } = deps;
+    if (!counter || !secret || !ask) throw new Stop(503, "not_connected");
     const limits = rateLimits(env);
     const today = new Date(now()).toISOString().slice(0, 10);
     const onCall = async () => {
@@ -101,7 +102,7 @@ export async function handle(request: Request, deps: Deps): Promise<Response> {
     const reply = async () => {
       // Counted on the server, so replaying an old step doesn't buy extra turns.
       if ((await counter.add(`pattern:chat:${chat.id}`, DAY)) > CAPS.maxTurnsPerChat) throw new Stop(429, "chat_used_up");
-      const said = applyReply(chat, await nextReply(chat, deps.ask(), onCall));
+      const said = applyReply(chat, await nextReply(chat, ask, onCall));
       const view: View = said.open ? { ...said, chat: seal(chat, secret) } : said;
       return json(view, 200, headers);
     };
@@ -127,8 +128,9 @@ export async function handle(request: Request, deps: Deps): Promise<Response> {
     }
   } catch (e) {
     if (e instanceof Stop) return json({ error: e.code }, e.status, headers);
-    if (e instanceof Anthropic.AuthenticationError || (e instanceof Error && /authentication method|api key/i.test(e.message))) {
-      console.error("pattern chat: the Anthropic key is missing or was refused");
+    // 401 and 403: not allowed in. 402: the AI credits have run out.
+    if (e instanceof Anthropic.APIError && [401, 402, 403].includes(e.status ?? 0)) {
+      console.error(`pattern chat: the AI account refused us (${e.status}). Check its credits and access.`);
       return json({ error: "not_connected" }, 503, headers);
     }
     // Type and status only: never the visitor's words.
@@ -139,7 +141,8 @@ export async function handle(request: Request, deps: Deps): Promise<Response> {
 
 export function POST(request: Request): Promise<Response> {
   const env = process.env as Env;
-  return handle(request, { env, counter: pickCounter(env), secret: pickSecret(env), ask: () => haiku(), now: Date.now });
+  const ai = connect(env, request.headers.get("x-vercel-oidc-token"));
+  return handle(request, { env, counter: pickCounter(env), secret: pickSecret(env), ask: ai && haiku(ai), now: Date.now });
 }
 
 export function GET(): Response {

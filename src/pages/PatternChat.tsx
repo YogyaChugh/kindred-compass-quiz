@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { OPENER } from "../../api/_lib/pattern/opener";
 import { sendToServer, type Reply, type Send } from "@/lib/patternApi";
-import { LOOKS, type Look } from "@/lib/patternLooks";
 import "./PatternChat.css";
 
 /** The pattern chat. It opens straight into the conversation and stays there. */
@@ -16,16 +15,9 @@ interface Line {
 export interface Saved {
   lines: Line[];
   last: Reply | null;
-  people?: Reply["people"];
 }
 
-const lookFromUrl = (): Look => {
-  const asked = new URLSearchParams(window.location.search).get("look");
-  return LOOKS.find(l => l === asked) ?? "messages";
-};
-
 interface Props {
-  look?: Look;
   send?: Send;
   saved?: Saved;
   onChange?: (s: Saved) => void;
@@ -34,10 +26,9 @@ interface Props {
 const wait = (ms: number) => new Promise(r => setTimeout(r, ms));
 const START: Line[] = OPENER.map(text => ({ from: "them", text }));
 
-const PatternChat = ({ look = lookFromUrl(), send = sendToServer, saved, onChange }: Props) => {
+const PatternChat = ({ send = sendToServer, saved, onChange }: Props) => {
   const [lines, setLines] = useState<Line[]>(saved?.lines ?? START);
   const [last, setLast] = useState<Reply | null>(saved?.last ?? null);
-  const [people, setPeople] = useState<NonNullable<Reply["people"]>>(saved?.people ?? []);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -47,11 +38,10 @@ const PatternChat = ({ look = lookFromUrl(), send = sendToServer, saved, onChang
 
   useEffect(() => {
     end.current?.scrollIntoView?.({ block: "end" });
-  }, [lines, busy, error, look]);
+  }, [lines, busy, error]);
   useEffect(() => {
-    if (!busy) onChange?.({ lines, last, people });
-  }, [busy, lines, last, people, onChange]);
-  const pattern = lines.filter(l => l.name).pop()?.name;
+    if (!busy) onChange?.({ lines, last });
+  }, [busy, lines, last, onChange]);
 
   const say = async (raw: string) => {
     const said = raw.trim();
@@ -63,7 +53,6 @@ const PatternChat = ({ look = lookFromUrl(), send = sendToServer, saved, onChang
     setLines([...before, { from: "you", text: said }]);
     try {
       const reply = await send(said, last?.chat);
-      if (reply.people) setPeople(reply.people);
       for (const [i, message] of reply.messages.entries()) {
         // Longer things arrive one message at a time, at reading speed.
         if (i) await wait(Math.min(2200, 500 + reply.messages[i - 1].length * 12));
@@ -87,23 +76,10 @@ const PatternChat = ({ look = lookFromUrl(), send = sendToServer, saved, onChang
   };
 
   return (
-    <main className={`pc pc-look-${look}`}>
+    <main className="pc">
       <header className="pc-top">
         <img src="/meant2bae-logo.png" alt="Meant2Bae" width={127} height={20} />
       </header>
-
-      {look === "notes" && (
-        <aside className={`pc-notes${people.length || pattern ? "" : " pc-empty"}`} aria-label="Notes so far">
-          {pattern && <p className="pc-found">{pattern}</p>}
-          {people.map(p => (
-            <p key={p.who} className="pc-note">
-              <strong>{p.who}</strong>
-              {p.what_happened}
-            </p>
-          ))}
-          {!people.length && <p className="pc-hint">I'll keep track of who you tell me about here.</p>}
-        </aside>
-      )}
 
       <div className="pc-scroll">
         <div className="pc-thread">

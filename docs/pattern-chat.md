@@ -2,17 +2,13 @@
 
 A chat about someone's own dating life. After 6 to 10 of its questions it tells them the pattern
 it sees, backed by their own words. It uses the original project's rules and Claude Haiku 5.5.
-The page at `/pattern` opens straight into the conversation. Other designs can use the same
-server through `src/lib/patternApi.ts`.
-
-Looks being compared: `/pattern?look=messages`, `letter`, `notes` or `big`. Once one is picked, the
-others and the `look` option go.
+It is the site's main page and opens straight into the conversation.
 
 ## Try it on localhost
 
 1. `npm install`
 2. Copy `.env.example` to `.env.local` and put your Anthropic API key in it.
-3. `npm run dev`, then open http://localhost:8080/pattern
+3. `npm run dev`, then open http://localhost:8080
 
 The dev server only answers chat requests from the same computer.
 
@@ -45,12 +41,19 @@ A word check on the server does this without relying on the AI.
 
 ## Going live
 
-The chat stays off on Vercel until all of these are set in Settings, Environment Variables:
+No keys to create. In the site's Vercel project:
 
-- `ANTHROPIC_API_KEY`
-- `PATTERN_SECRET`: 32 or more random characters. Signs each chat so nobody can edit it.
-- `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN`: where the rate limits are counted.
-  Vercel runs many copies of the server, so counts kept in memory would limit nobody.
+1. Storage: add Upstash for Redis and connect it to this project, for Production and Preview.
+   Vercel runs many copies of the server, so rate limits counted in memory would limit nobody.
+   The secret that signs each chat is made from this store's token.
+2. AI Gateway: buy credits. Claude Haiku 5.5 is not on the gateway's free tier.
+3. Redeploy, so the site picks up the store.
 
-Nothing a visitor types is stored by this site. Answers go to Anthropic to get a reply, so the
-privacy notice should say so before launch.
+The chat stays off until the store is connected. If the credits run out it says it isn't
+connected. A budget in AI Gateway is a second ceiling on the bill, on top of the daily AI call limit.
+
+Optional: `ANTHROPIC_API_KEY` uses an Anthropic account instead of the gateway, and
+`PATTERN_SECRET` (32 or more random characters) replaces the signing secret.
+
+Nothing a visitor types is stored by this site. Answers go through Vercel to the company running
+Claude to get a reply, so the privacy notice should say so before launch.

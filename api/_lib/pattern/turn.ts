@@ -61,8 +61,6 @@ export interface Said {
   name?: string;
   /** Someone may be at risk: the chat stops and shows where to get help. */
   support?: true;
-  /** Everyone they have mentioned so far, for designs that keep notes. */
-  people?: { who: string; what_happened: string }[];
   /** False once the chat has ended. */
   open: boolean;
 }
@@ -101,11 +99,6 @@ export function hear(chat: Chat, text: string): boolean {
 
 /** Writes the AI's reply into the chat and returns what to show. */
 export function applyReply(chat: Chat, ai: AiReply): Said {
-  const people = ai.people.filter(p => p.who.trim());
-  return { ...write(chat, ai), ...(people.length ? { people } : {}) };
-}
-
-function write(chat: Chat, ai: AiReply): Said {
   const r = ai.reply;
   chat.people = Math.max(chat.people, new Set(ai.people.map(p => p.who.trim().toLowerCase()).filter(Boolean)).size);
   if (r.kind === "support") return { messages: [r.text.trim()], options: [], support: true, open: false };

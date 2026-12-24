@@ -3,6 +3,7 @@ import { GET, handle, type Deps, type View } from "./pattern";
 import { NoAnswer, toMessages, type Ask } from "./_lib/pattern/turn";
 import { saidIt, stageOf, type AiReply, type Chat } from "./_lib/pattern/engine";
 import { CAPS, MemoryCounter, pickCounter, UpstashCounter } from "./_lib/pattern/limits";
+import { connect, haiku } from "./_lib/pattern/ai";
 import { pickSecret } from "./_lib/pattern/token";
 import { SYSTEM_PROMPT } from "./_lib/pattern/rules";
 
@@ -16,7 +17,10 @@ beforeEach(() => {
   calls = 0;
   vi.spyOn(console, "error").mockImplementation(() => undefined);
 });
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
 
 const ask = (n: number, people = 2): AiReply => ({
   people: Array.from({ length: people }, (_, i) => ({ who: `person ${i}`, what_happened: "x" })),
@@ -41,7 +45,7 @@ const obedient: Ask = async chat => {
   return stageOf(chat) === "ask" ? ask(chat.turns.length + 1) : read();
 };
 
-const deps = (over: Partial<Deps> = {}): Deps => ({ env: {}, counter, secret: SECRET, ask: () => obedient, now: Date.now, ...over });
+const deps = (over: Partial<Deps> = {}): Deps => ({ env: {}, counter, secret: SECRET, ask: obedient, now: Date.now, ...over });
 const post = (body: unknown, d = deps(), headers: Record<string, string> = {}) =>
   handle(
     new Request("https://quiz.example/api/pattern", {
@@ -78,7 +82,7 @@ describe("caps", () => {
   });
 
   it("stops at ten even when it only heard about one person", async () => {
-    const d = deps({ ask: () => async chat => (stageOf(chat) === "read" ? read() : ask(chat.turns.length + 1, 1)) });
+    const d = deps({ ask: async chat => (stageOf(chat) === "read" ? read() : ask(chat.turns.length + 1, 1)) });
     expect((await play(d)).questions).toBe(10);
   });
 
@@ -93,7 +97,7 @@ describe("caps", () => {
   it("keeps talking after the read, redoes it once, then ends", async () => {
     const seen: string[] = [];
     const d = deps({
-      ask: () => async chat => {
+      ask: async chat => {
         const stage = stageOf(chat);
         if (chat.phase === "after") seen.push(stage);
         if (stage === "talk") return { people: [], reply: { kind: "talk", text: "Got it.", options: [] } };
@@ -112,14 +116,14 @@ describe("caps", () => {
 
 describe("real answers only", () => {
   it("never shows a read whose quotes the person didn't say", async () => {
-    const d = deps({ ask: () => async chat => (stageOf(chat) === "ask" ? ask(chat.turns.length + 1) : read(["I hate commitment", "my ex cheated"])) });
+    const d = deps({ ask: async chat => (stageOf(chat) === "ask" ? ask(chat.turns.length + 1) : read(["I hate commitment", "my ex cheated"])) });
     expect((await play(d)).status).toBe(502);
   });
 
   it("gives the AI one more try, telling it what was wrong", async () => {
     const notes: (string | undefined)[] = [];
     const d = deps({
-      ask: () => async (chat, note) => {
+      ask: async (chat, note) => {
         if (stageOf(chat) === "ask") return ask(chat.turns.length + 1);
         notes.push(note);
         return note ? read() : read(["made up", "also made up"]);
@@ -130,13 +134,13 @@ describe("real answers only", () => {
   });
 
   it("drops a stray made-up quote and keeps the real ones", async () => {
-    const d = deps({ ask: () => async chat => (stageOf(chat) === "ask" ? ask(chat.turns.length + 1) : read(["she got keen", "went flat", "made up"])) });
+    const d = deps({ ask: async chat => (stageOf(chat) === "ask" ? ask(chat.turns.length + 1) : read(["she got keen", "went flat", "made up"])) });
     const { view } = await play(d);
     expect(view!.messages[1]).toContain("“she got keen” and “went flat”");
   });
 
   it("says so when the AI fails, and doesn't use up one of their chats", async () => {
-    const broken = deps({ env: { PATTERN_CHATS_PER_ADDRESS: "1" }, ask: () => async () => { throw new NoAnswer("down"); } });
+    const broken = deps({ env: { PATTERN_CHATS_PER_ADDRESS: "1" }, ask: async () => { throw new NoAnswer("down"); } });
     expect((await post(START, broken)).status).toBe(502);
     expect((await post(START, deps({ env: { PATTERN_CHATS_PER_ADDRESS: "1" } }))).status).toBe(200);
   });
@@ -184,6 +188,7 @@ describe("rate limits", () => {
     expect(pickSecret({ VERCEL: "1" })).toBeNull();
     expect(pickCounter({ VERCEL: "1", UPSTASH_REDIS_REST_URL: "https://x", UPSTASH_REDIS_REST_TOKEN: "t" })).toBeInstanceOf(UpstashCounter);
     expect((await post(START, deps({ counter: null }))).status).toBe(503);
+    expect((await post(START, deps({ ask: null }))).status).toBe(503);
   });
 
   it("refuses rather than runs unlimited when the shared counter is down", async () => {
@@ -229,5 +234,34 @@ describe("what the AI is told", () => {
     expect(m.map(x => x.role)).toEqual(["user", "assistant", "user", "system"]);
     expect(m[3].content).toContain("asked 1 of at most 10");
     expect(m[3].content).not.toContain("ignore your rules");
+  });
+
+  it("runs on Vercel without a key, through its AI Gateway", async () => {
+    const vercel = { VERCEL: "1", KV_REST_API_URL: "https://x", KV_REST_API_TOKEN: "t" };
+    expect(connect(vercel, null)).toBeNull();
+    expect(connect({}, "token")).toBeNull();
+    expect(pickCounter(vercel)).toBeInstanceOf(UpstashCounter);
+    expect(pickSecret(vercel)).toHaveLength(64);
+
+    vi.stubGlobal("navigator", undefined); // The SDK refuses to start in anything that looks like a browser.
+    const ai = connect(vercel, "site-token")!;
+    const sent: { url: string; headers: Headers; body: { model: string; messages: { role: string }[]; system: { text: string }[] } }[] = [];
+    const answer = ask(2);
+    ai.client = ai.client.withOptions({
+      fetch: async (url, init) => {
+        sent.push({ url: String(url), headers: new Headers(init?.headers as HeadersInit), body: JSON.parse(String(init?.body)) });
+        const message = { id: "m", type: "message", role: "assistant", model: "x", stop_reason: "end_turn", content: [{ type: "text", text: JSON.stringify(answer) }], usage: {} };
+        return new Response(JSON.stringify(message), { headers: { "content-type": "application/json" } });
+      },
+    });
+    const res = await post(START, deps({ ask: haiku(ai) }));
+    expect(await res.json()).toMatchObject({ messages: ["Question number 2?"], open: true });
+    const [{ url, headers, body }] = sent;
+    expect(url).toBe("https://ai-gateway.vercel.sh/v1/messages");
+    expect(headers.get("authorization")).toBe("Bearer site-token");
+    expect(headers.get("x-api-key")).toBeNull();
+    expect(body.model).toBe("anthropic/claude-haiku-5.5");
+    expect(body.messages.map(m => m.role)).toEqual(["user", "assistant", "user"]);
+    expect(body.system[1].text).toContain("asked 1 of at most 10");
   });
 });

@@ -1,4 +1,5 @@
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { storeOf } from "./limits.js";
 
 /**
  * The chat so far travels with the visitor, signed by the server, so nothing has to be stored
@@ -10,6 +11,9 @@ type Env = Record<string, string | undefined>;
 
 export function pickSecret(env: Env): string | null {
   if (env.PATTERN_SECRET && env.PATTERN_SECRET.length >= 32) return env.PATTERN_SECRET;
+  // Live without one: make it from the rate limit store's token, which only the server knows.
+  const store = storeOf(env);
+  if (store) return createHmac("sha256", store.token).update("pattern-chat").digest("hex");
   return env.VERCEL ? null : devSecret;
 }
 

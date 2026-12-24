@@ -78,10 +78,16 @@ export class UpstashCounter implements Counter {
 
 const memory = new MemoryCounter();
 
+/** Vercel's Upstash integration uses the KV names; Upstash itself uses the others. */
+export function storeOf(env: Env) {
+  const url = env.UPSTASH_REDIS_REST_URL || env.KV_REST_API_URL;
+  const token = env.UPSTASH_REDIS_REST_TOKEN || env.KV_REST_API_TOKEN;
+  return url && token ? { url, token } : null;
+}
+
 /** Null means "live, but no shared store set up": the chat stays off rather than run unlimited. */
 export function pickCounter(env: Env): Counter | null {
-  const url = env.UPSTASH_REDIS_REST_URL;
-  const token = env.UPSTASH_REDIS_REST_TOKEN;
-  if (url && token) return new UpstashCounter(url, token);
+  const store = storeOf(env);
+  if (store) return new UpstashCounter(store.url, store.token);
   return env.VERCEL ? null : memory;
 }
