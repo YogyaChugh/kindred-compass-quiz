@@ -1,0 +1,102 @@
+.pc {
+  color-scheme: light;
+  --pc-ink: #2b1a20;
+  --pc-crimson: #a3174a;
+  --pc-pink: #fbdde6;
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  background: #fff8f6;
+  color: var(--pc-ink);
+  font: 17px/1.45 Figtree, system-ui, sans-serif;
+}
+.pc * { box-sizing: border-box; }
+.pc-top { display: flex; justify-content: center; padding: 18px 20px 12px; }
+.pc-top img { height: 20px; width: auto; }
+.pc-scroll { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; }
+.pc-thread { width: 100%; max-width: 680px; margin: auto auto 0; padding: 16px 16px 12px; }
+.pc-thread ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.pc-line {
+  width: fit-content;
+  max-width: min(82%, 480px);
+  margin: 0 0 4px;
+  padding: 10px 16px;
+  border-radius: 22px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.pc-them { background: #fff; box-shadow: 0 1px 2px rgb(120 40 65 / 0.1); }
+.pc-you { background: var(--pc-pink); align-self: flex-end; }
+.pc-tail { margin-bottom: 16px; }
+.pc-them.pc-tail { border-bottom-left-radius: 6px; }
+.pc-you.pc-tail { border-bottom-right-radius: 6px; }
+.pc-name {
+  display: block;
+  margin: 2px 0 6px;
+  font: 500 24px/1.2 Fraunces, Georgia, serif;
+  color: var(--pc-crimson);
+}
+.pc-dots { display: flex; gap: 5px; padding: 16px 18px; }
+.pc-dots i { width: 7px; height: 7px; border-radius: 50%; background: #d293a8; animation: pc-dot 1.2s infinite; }
+.pc-dots i:nth-child(2) { animation-delay: 0.15s; }
+.pc-dots i:nth-child(3) { animation-delay: 0.3s; }
+@keyframes pc-dot { 0%, 60%, 100% { opacity: 0.35; } 30% { opacity: 1; } }
+.pc-taps { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-bottom: 12px; }
+.pc-taps button {
+  min-height: 44px;
+  padding: 8px 18px;
+  border: 1.5px solid #e6a6ba;
+  border-radius: 22px;
+  background: transparent;
+  color: var(--pc-crimson);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.pc-taps button:hover { background: #fff; }
+.pc-help { margin: 0 0 16px; }
+.pc-help a { color: var(--pc-crimson); }
+.pc-error { margin: 0 0 12px; text-align: right; color: var(--pc-crimson); font-size: 15px; }
+.pc-box {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  width: calc(100% - 24px);
+  max-width: 656px;
+  margin: 4px auto calc(14px + env(safe-area-inset-bottom));
+  padding: 5px;
+  background: #fff;
+  border: 1.5px solid #f0cdd8;
+  border-radius: 28px;
+}
+.pc-box:focus-within { border-color: #d77c99; }
+.pc-box textarea {
+  flex: 1;
+  min-width: 0;
+  field-sizing: content;
+  max-height: 140px;
+  padding: 10px 4px 10px 15px;
+  border: 0;
+  outline: 0;
+  resize: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+.pc-box textarea::placeholder { color: #8d6f79; }
+.pc-box button {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--pc-crimson);
+  color: #fff;
+  cursor: pointer;
+}
+.pc-box button:disabled { background: #f3d6de; cursor: default; }
+.pc button:focus-visible, .pc a:focus-visible { outline: 3px solid #d77c99; outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .pc-dots i { animation: none; } }

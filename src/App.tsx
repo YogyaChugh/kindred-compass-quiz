@@ -35,7 +35,7 @@ const App = () => (
           <Route path="/v2" element={<ConversationQuiz />} />
           <Route path="/v3" element={<CardQuiz />} />
           <Route path="/quiz" element={<Navigate to="/" replace />} />
-          {/* Plain page for trying the pattern chat; its real designs come next. */}
+          {/* The pattern chat. */}
           <Route path="/pattern" element={<PatternChat />} />
           <Route path="/chat" element={<Suspense fallback={null}><Index /></Suspense>} />
           {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}

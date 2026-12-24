@@ -5,10 +5,11 @@ export const CAPS = {
   minPeople: 2,
   minEvidence: 2,
   maxAnswerChars: 500,
-  maxNameChars: 40,
-  /** Times the read can be redone after "that's not quite me". */
+  /** Times the read can be redone after "that's not really me". */
   maxRevisions: 1,
-  /** Requests one chat can make: 1 start, 10 answers, 1 check, and a few retries on a bad connection. */
+  /** Messages they can send after the read. */
+  maxAfter: 4,
+  /** Requests one chat can make: 10 answers, 4 messages after the read, and a couple of retries on a bad connection. */
   maxTurnsPerChat: 16,
   chatHours: 24,
   maxBodyBytes: 60_000,

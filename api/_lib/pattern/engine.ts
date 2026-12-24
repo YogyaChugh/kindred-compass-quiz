@@ -19,6 +19,8 @@ const Read = z.object({
   closing: z.string(),
   evidence: z.array(z.object({ quote: z.string(), shows: z.string() })),
 });
+/** Talking about the read after it has been given. */
+const Talk = z.object({ kind: z.literal("talk"), text: z.string(), options: z.array(z.string()) });
 const Support = z.object({ kind: z.literal("support"), text: z.string() });
 
 const reply = <T extends z.ZodType>(r: T) => z.object({ people: z.array(Person), reply: r });
@@ -28,13 +30,15 @@ export const SCHEMAS = {
   ask: reply(z.union([Question, Support])),
   askOrRead: reply(z.union([Question, Read, Support])),
   read: reply(z.union([Read, Support])),
+  talkOrRead: reply(z.union([Talk, Read, Support])),
+  talk: reply(z.union([Talk, Support])),
 };
 export type Stage = keyof typeof SCHEMAS;
 
 export type ReadReply = z.infer<typeof Read>;
 export interface AiReply {
   people: z.infer<typeof Person>[];
-  reply: z.infer<typeof Question> | ReadReply | z.infer<typeof Support>;
+  reply: z.infer<typeof Question> | ReadReply | z.infer<typeof Talk> | z.infer<typeof Support>;
 }
 
 export interface Turn {
@@ -47,19 +51,19 @@ export interface Turn {
 export interface Chat {
   id: string;
   startedAt: number;
-  name: string;
-  status: string;
+  /** Questions and answers up to the read. The first one is the fixed opener. */
   turns: Turn[];
   people: number;
-  phase: "asking" | "checking" | "done";
+  phase: "asking" | "after";
   read?: ReadReply;
+  /** The read as it was sent, and the talk that followed it. */
+  sent?: string;
+  after: { you: string; reply?: string }[];
   revisions: number;
-  /** What they said when the read wasn't quite right. */
-  correction?: string;
 }
 
 export function stageOf(chat: Chat): Stage {
-  if (chat.phase === "checking") return "read";
+  if (chat.phase === "after") return chat.revisions < CAPS.maxRevisions ? "talkOrRead" : "talk";
   const asked = chat.turns.length;
   if (asked >= CAPS.maxQuestions) return "read";
   if (asked < CAPS.minQuestions || chat.people < CAPS.minPeople) return "ask";
@@ -70,8 +74,12 @@ export function stageOf(chat: Chat): Stage {
 export function directive(chat: Chat): string {
   const asked = chat.turns.length;
   const stage = stageOf(chat);
-  if (chat.phase === "checking") {
-    return "They said your read wasn't quite right and told you why. Write one corrected read. Keep what still holds, change what they corrected, and quote only their own words. This is the last message.";
+  if (chat.phase === "after") {
+    const last = chat.after.length >= CAPS.maxAfter ? " This is your last message, so end it warmly and don't ask anything." : "";
+    const fix = stage === "talkOrRead"
+      ? "If they told you what is off, write one corrected read: keep what still holds and quote only their own words. If they only said it is off, ask what doesn't fit. Otherwise reply"
+      : "Reply";
+    return `You have given your read and they have answered it. ${fix} to what they said in one or two short sentences, without repeating the read.${last}`;
   }
   if (stage === "read") {
     const thin = chat.people < CAPS.minPeople
@@ -79,13 +87,13 @@ export function directive(chat: Chat): string {
       : "";
     return `You have asked ${asked} questions, which is the limit. Write the read now.${thin}`;
   }
-  const lines = [`This will be question ${asked + 1} of at most ${CAPS.maxQuestions}.`];
+  const lines = [`You have asked ${asked} of at most ${CAPS.maxQuestions} questions. They never see this count, so never mention it.`];
   if (chat.people < CAPS.minPeople && asked >= 2) lines.push("You have not heard about two different people yet. Work towards a second one.");
   if (chat.turns[asked - 1]?.followUp) lines.push("Your last question was already a follow-up, so move to another topic now.");
   lines.push(
     stage === "askOrRead"
-      ? "If you can say something true and back it with their words, write the read. If not, ask one more question."
-      : "Ask one question. It is too early for a read.",
+      ? "If you can say something true and back it with their words, write the read. If not, keep talking and ask one more thing."
+      : "Reply to what they just said and ask one thing. It is too early for a read.",
   );
   return lines.join(" ");
 }
@@ -97,7 +105,7 @@ const words = (s: string) =>
 export function saidIt(quote: string, chat: Chat): boolean {
   const q = words(quote);
   if (q.length < 3) return false;
-  return [...chat.turns.map(t => t.answer ?? ""), chat.correction ?? ""].some(a => ` ${words(a)} `.includes(` ${q} `));
+  return [...chat.turns.map(t => t.answer ?? ""), ...chat.after.map(a => a.you)].some(a => ` ${words(a)} `.includes(` ${q} `));
 }
 
 const BANNED = /\b(journey|you deserve|that's valid|leagues?|anxious attachment|avoidant|attachment style|trauma|narcissis\w*)\b/i;
@@ -117,7 +125,7 @@ export function check(ai: AiReply, chat: Chat): Problems {
     if (!r.text.trim()) serious.push("The question was empty.");
     if (r.text.length > 400) serious.push("The question was far too long.");
     if ((r.text.match(/\?/g) ?? []).length > 1) minor.push("Ask one question, not two.");
-    if (r.options.length === 1 || r.options.length > 4) minor.push("Give 3 or 4 options, or none.");
+    if (r.options.length === 1 || r.options.length > 4) minor.push("Give 2 to 4 options, or none.");
     if (r.follow_up && chat.turns[chat.turns.length - 1]?.followUp) minor.push("Don't follow up twice in a row. Move to another topic.");
     if (chat.turns.some(t => words(t.question) === words(r.text))) serious.push("You already asked that. Ask something new.");
     if (BANNED.test([r.text, ...r.options].join(" "))) minor.push("Don't use words your rules ban, or clinical terms.");
@@ -129,6 +137,10 @@ export function check(ai: AiReply, chat: Chat): Problems {
     if (made.length) minor.push(`These quotes are not in their answers, copy their exact words: ${made.map(e => `"${e.quote}"`).join(", ")}`);
     if (r.evidence.length - made.length < CAPS.minEvidence) serious.push(`Give at least ${CAPS.minEvidence} quotes copied word for word from their answers.`);
     if (BANNED.test(body.join(" "))) serious.push("Don't use words your rules ban, or clinical terms.");
+  }
+  if (r.kind === "talk") {
+    if (!r.text.trim() || r.text.length > 500) serious.push("Reply in one or two short sentences.");
+    if (BANNED.test(r.text)) minor.push("Don't use words your rules ban, or clinical terms.");
   }
   if (r.kind === "support" && !r.text.trim()) serious.push("Write something caring.");
   return { serious, minor };

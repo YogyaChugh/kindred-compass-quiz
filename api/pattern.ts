@@ -1,36 +1,22 @@
 import { randomUUID } from "node:crypto";
 import Anthropic from "@anthropic-ai/sdk";
-import { QUESTION_MAP } from "../src/lib/questions.js";
 import { haiku } from "./_lib/pattern/ai.js";
-import { applyReply, nextReply, readText, type Ask } from "./_lib/pattern/turn.js";
-import { soundsUnsafe, SUPPORT_TEXT, type AiReply, type Chat } from "./_lib/pattern/engine.js";
+import { applyReply, hear, newChat, nextReply, type Ask, type Said } from "./_lib/pattern/turn.js";
+import { soundsUnsafe, SUPPORT_TEXT, type Chat } from "./_lib/pattern/engine.js";
 import { CAPS, pickCounter, rateLimits, type Counter } from "./_lib/pattern/limits.js";
 import { fingerprint, open, pickSecret, seal } from "./_lib/pattern/token.js";
 
 /**
  * POST /api/pattern: the dating pattern chat.
- *   { action: "start", name, status }             first question
- *   { action: "answer", chat, answer }            next question, or the read
- *   { action: "confirm", chat, fits, correction } "does this sound like you?", with one redo
+ *   { text }        their reply to the opener, which starts a chat
+ *   { text, chat }  everything they say after that
  * `chat` is the signed token from the previous reply. Every reply is a View.
  */
 
 const DAY = 24 * 60 * 60;
 const COOKIE = "kc_visitor";
 
-export type View =
-  | { type: "question"; chat: string; number: number; max: number; text: string; options: string[] }
-  | {
-      type: "read";
-      chat: string;
-      name: string;
-      text: string;
-      evidence: { quote: string; shows: string }[];
-      /** True while "does this sound like you?" can still change it. */
-      askIfItFits: boolean;
-    }
-  | { type: "support"; text: string }
-  | { type: "done" };
+export type View = Said & { chat?: string };
 
 class Stop extends Error {
   constructor(public status: number, public code: string) {
@@ -46,8 +32,6 @@ export interface Deps {
   ask: () => Ask;
   now: () => number;
 }
-
-const STATUSES = new Map((QUESTION_MAP.q1.options ?? []).map(o => [o.value, o.label]));
 
 const clean = (v: unknown, max: number) =>
   typeof v === "string" ? v.replace(/\p{Cc}+/gu, " ").trim().slice(0, max + 1) : "";
@@ -75,27 +59,6 @@ const hostOf = (origin: string) => {
 /** Vercel sets x-real-ip itself; a visitor can't choose it. */
 const addressOf = (request: Request) => request.headers.get("x-real-ip") ?? "local";
 
-const viewRead = (chat: Chat, secret: string): View => {
-  const r = chat.read!;
-  return {
-    type: "read",
-    chat: seal(chat, secret),
-    name: r.name,
-    text: readText(r),
-    evidence: r.evidence,
-    askIfItFits: chat.phase === "checking",
-  };
-};
-
-/** Puts the AI's reply into the chat and turns it into what the page shows. */
-function apply(chat: Chat, ai: AiReply, secret: string): View {
-  applyReply(chat, ai);
-  if (ai.reply.kind === "support") return { type: "support", text: ai.reply.text };
-  if (ai.reply.kind === "read") return viewRead(chat, secret);
-  const { question, options } = chat.turns[chat.turns.length - 1];
-  return { type: "question", chat: seal(chat, secret), number: chat.turns.length, max: CAPS.maxQuestions, text: question, options };
-}
-
 export async function handle(request: Request, deps: Deps): Promise<Response> {
   const headers: Record<string, string> = {};
   try {
@@ -121,60 +84,47 @@ export async function handle(request: Request, deps: Deps): Promise<Response> {
       if ((await counter.add(`pattern:ai:${today}`, DAY)) > limits.aiCallsPerDay) throw new Stop(429, "busy_today");
     };
 
-    if (body.action === "start") {
-      const name = clean(body.name, CAPS.maxNameChars);
-      const status = STATUSES.get(String(body.status));
-      if (!name || name.length > CAPS.maxNameChars || !status) throw new Stop(400, "bad_request");
-      if (soundsUnsafe(name)) return json({ type: "support", text: SUPPORT_TEXT } satisfies View);
+    const text = clean(body.text, CAPS.maxAnswerChars);
+    if (!text) throw new Stop(400, "empty_answer");
+    if (text.length > CAPS.maxAnswerChars) throw new Stop(400, "answer_too_long");
 
-      let visitor = visitorOf(request, secret);
-      if (!visitor) {
-        visitor = randomUUID();
-        const secure = url.protocol === "https:" ? "; Secure" : "";
-        headers["set-cookie"] = `${COOKIE}=${seal({ v: visitor }, secret)}; Path=/api; HttpOnly; SameSite=Lax; Max-Age=${2 * DAY}${secure}`;
-      }
-      const mine = `pattern:visitor:${visitor}:${today}`;
-      const address = `pattern:address:${fingerprint(addressOf(request), secret)}:${today}`;
-      // One at a time, so a visitor who is already over doesn't use up the limit of people sharing their address.
-      if ((await counter.add(mine, DAY)) > limits.chatsPerVisitorPerDay) throw new Stop(429, "chats_used_up");
-      if ((await counter.add(address, DAY)) > limits.chatsPerAddressPerDay) throw new Stop(429, "chats_used_up");
-
-      const chat: Chat = { id: randomUUID(), startedAt: now(), name, status, turns: [], people: 0, phase: "asking", revisions: 0 };
-      try {
-        return json(apply(chat, await nextReply(chat, deps.ask(), onCall), secret), 200, headers);
-      } catch (e) {
-        // They got nothing, so it doesn't count as one of their chats.
-        await Promise.all([mine, address].map(k => counter.add(k, DAY, -1))).catch(() => undefined);
-        throw e;
-      }
+    let chat = newChat(randomUUID(), now());
+    if (body.chat !== undefined) {
+      const saved = open<Chat>(body.chat, secret);
+      if (!saved?.turns || !saved.after) throw new Stop(400, "bad_chat");
+      chat = saved;
     }
-
-    if (body.action !== "answer" && body.action !== "confirm") throw new Stop(400, "bad_request");
-    const chat = open<Chat>(body.chat, secret);
-    if (!chat?.turns) throw new Stop(400, "bad_chat");
     if (now() - chat.startedAt > CAPS.chatHours * 3600_000) throw new Stop(410, "chat_expired");
+    if (!hear(chat, text)) throw new Stop(400, "bad_chat");
+    if (soundsUnsafe(text)) return json({ messages: [SUPPORT_TEXT], options: [], support: true, open: false } satisfies View);
 
-    if (body.action === "answer") {
-      const answer = clean(body.answer, CAPS.maxAnswerChars);
-      const last = chat.turns[chat.turns.length - 1];
-      if (chat.phase !== "asking" || !last || last.answer !== undefined) throw new Stop(400, "bad_chat");
-      if (!answer) throw new Stop(400, "empty_answer");
-      if (answer.length > CAPS.maxAnswerChars) throw new Stop(400, "answer_too_long");
-      if (soundsUnsafe(answer)) return json({ type: "support", text: SUPPORT_TEXT } satisfies View);
-      last.answer = answer;
-    } else {
-      if (chat.phase !== "checking") throw new Stop(400, "bad_chat");
-      if (body.fits === true) return json({ type: "done" } satisfies View);
-      const correction = clean(body.correction, CAPS.maxAnswerChars);
-      if (!correction) throw new Stop(400, "empty_answer");
-      if (correction.length > CAPS.maxAnswerChars) throw new Stop(400, "answer_too_long");
-      if (soundsUnsafe(correction)) return json({ type: "support", text: SUPPORT_TEXT } satisfies View);
-      chat.correction = correction;
+    const reply = async () => {
+      // Counted on the server, so replaying an old step doesn't buy extra turns.
+      if ((await counter.add(`pattern:chat:${chat.id}`, DAY)) > CAPS.maxTurnsPerChat) throw new Stop(429, "chat_used_up");
+      const said = applyReply(chat, await nextReply(chat, deps.ask(), onCall));
+      const view: View = said.open ? { ...said, chat: seal(chat, secret) } : said;
+      return json(view, 200, headers);
+    };
+    if (body.chat !== undefined) return await reply();
+
+    let visitor = visitorOf(request, secret);
+    if (!visitor) {
+      visitor = randomUUID();
+      const secure = url.protocol === "https:" ? "; Secure" : "";
+      headers["set-cookie"] = `${COOKIE}=${seal({ v: visitor }, secret)}; Path=/api; HttpOnly; SameSite=Lax; Max-Age=${2 * DAY}${secure}`;
     }
-
-    // Counted on the server, so replaying an old step doesn't buy extra turns.
-    if ((await counter.add(`pattern:chat:${chat.id}`, DAY)) > CAPS.maxTurnsPerChat) throw new Stop(429, "chat_used_up");
-    return json(apply(chat, await nextReply(chat, deps.ask(), onCall), secret));
+    const mine = `pattern:visitor:${visitor}:${today}`;
+    const address = `pattern:address:${fingerprint(addressOf(request), secret)}:${today}`;
+    // One at a time, so a visitor who is already over doesn't use up the limit of people sharing their address.
+    if ((await counter.add(mine, DAY)) > limits.chatsPerVisitorPerDay) throw new Stop(429, "chats_used_up");
+    if ((await counter.add(address, DAY)) > limits.chatsPerAddressPerDay) throw new Stop(429, "chats_used_up");
+    try {
+      return await reply();
+    } catch (e) {
+      // They got nothing, so it doesn't count as one of their chats.
+      await Promise.all([mine, address].map(k => counter.add(k, DAY, -1))).catch(() => undefined);
+      throw e;
+    }
   } catch (e) {
     if (e instanceof Stop) return json({ error: e.code }, e.status, headers);
     if (e instanceof Anthropic.AuthenticationError || (e instanceof Error && /authentication method|api key/i.test(e.message))) {

@@ -1,9 +1,9 @@
 # Pattern chat
 
-A chat that asks 6 to 10 questions about someone's own dating life and tells them the pattern
+A chat about someone's own dating life. After 6 to 10 of its questions it tells them the pattern
 it sees, backed by their own words. It uses the original project's rules and Claude Haiku 5.5.
-`/pattern` is a plain test page. The finished designs will use the same server and the same
-hook (`src/lib/usePatternChat.ts`).
+The page at `/pattern` opens straight into the conversation. Other designs can use the same
+server through `src/lib/patternApi.ts`.
 
 ## Try it on localhost
 
@@ -19,10 +19,10 @@ All in `api/_lib/pattern/limits.ts` and enforced by the server.
 
 | Cap | Value |
 | --- | --- |
-| Questions before a read | 6 at least, 10 at most |
+| Questions before a read | 6 at least, 10 at most, counting the opener. Visitors never see the count |
 | Different people they dated | 2 before question 10. At 10 the read is given anyway and the AI is told to call it an early read |
 | Quotes behind a read | At least 2, checked word for word against their answers |
-| "Does this sound like you?" | Asked once, with one corrected read |
+| After the read | They can send 4 more messages, and the read can be corrected once |
 | Answer length | 500 characters |
 | Chats per visitor | 3 a day (`PATTERN_CHATS_PER_DAY`) |
 | Chats per internet address | 20 a day (`PATTERN_CHATS_PER_ADDRESS`), since phones on one network can share one |
