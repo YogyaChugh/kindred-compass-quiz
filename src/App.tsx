@@ -1,15 +1,19 @@
+import { lazy, Suspense } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, HashRouter, Navigate, Route, Routes } from "react-router-dom";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import Index from "./pages/Index.tsx";
 import NotFound from "./pages/NotFound.tsx";
 import Versions from "./pages/Versions.tsx";
 import EditorialQuiz from "./variants/v1/EditorialQuiz.tsx";
 import ConversationQuiz from "./variants/v2/ConversationQuiz.tsx";
 import CardQuiz from "./variants/v3/CardQuiz.tsx";
+import PatternChat from "./pages/PatternChat.tsx";
 import ErrorBoundary from "./components/ErrorBoundary.tsx";
+
+// Loaded only at /chat: it needs Supabase settings and would otherwise stop every page without them.
+const Index = lazy(() => import("./pages/Index.tsx"));
 
 const queryClient = new QueryClient();
 
@@ -31,7 +35,9 @@ const App = () => (
           <Route path="/v2" element={<ConversationQuiz />} />
           <Route path="/v3" element={<CardQuiz />} />
           <Route path="/quiz" element={<Navigate to="/" replace />} />
-          <Route path="/chat" element={<Index />} />
+          {/* Plain page for trying the pattern chat; its real designs come next. */}
+          <Route path="/pattern" element={<PatternChat />} />
+          <Route path="/chat" element={<Suspense fallback={null}><Index /></Suspense>} />
           {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}
           <Route path="*" element={<NotFound />} />
         </Routes>

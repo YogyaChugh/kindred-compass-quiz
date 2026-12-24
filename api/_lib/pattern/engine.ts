@@ -1,0 +1,150 @@
+import { z } from "zod/v4";
+import { CAPS } from "./limits.js";
+
+/** The chat itself: whose turn it is, what the AI may do next, and whether its reply is acceptable. */
+
+const Person = z.object({ who: z.string(), what_happened: z.string() });
+const Question = z.object({
+  kind: z.literal("question"),
+  text: z.string(),
+  options: z.array(z.string()),
+  follow_up: z.boolean(),
+});
+const Read = z.object({
+  kind: z.literal("read"),
+  name: z.string(),
+  mirror: z.string(),
+  insight: z.string(),
+  nudge: z.string(),
+  closing: z.string(),
+  evidence: z.array(z.object({ quote: z.string(), shows: z.string() })),
+});
+const Support = z.object({ kind: z.literal("support"), text: z.string() });
+
+const reply = <T extends z.ZodType>(r: T) => z.object({ people: z.array(Person), reply: r });
+
+/** What the AI may answer with. It can't send a read while the caps say it's too early. */
+export const SCHEMAS = {
+  ask: reply(z.union([Question, Support])),
+  askOrRead: reply(z.union([Question, Read, Support])),
+  read: reply(z.union([Read, Support])),
+};
+export type Stage = keyof typeof SCHEMAS;
+
+export type ReadReply = z.infer<typeof Read>;
+export interface AiReply {
+  people: z.infer<typeof Person>[];
+  reply: z.infer<typeof Question> | ReadReply | z.infer<typeof Support>;
+}
+
+export interface Turn {
+  question: string;
+  options: string[];
+  followUp: boolean;
+  answer?: string;
+}
+
+export interface Chat {
+  id: string;
+  startedAt: number;
+  name: string;
+  status: string;
+  turns: Turn[];
+  people: number;
+  phase: "asking" | "checking" | "done";
+  read?: ReadReply;
+  revisions: number;
+  /** What they said when the read wasn't quite right. */
+  correction?: string;
+}
+
+export function stageOf(chat: Chat): Stage {
+  if (chat.phase === "checking") return "read";
+  const asked = chat.turns.length;
+  if (asked >= CAPS.maxQuestions) return "read";
+  if (asked < CAPS.minQuestions || chat.people < CAPS.minPeople) return "ask";
+  return "askOrRead";
+}
+
+/** Told to the AI after the latest answer. */
+export function directive(chat: Chat): string {
+  const asked = chat.turns.length;
+  const stage = stageOf(chat);
+  if (chat.phase === "checking") {
+    return "They said your read wasn't quite right and told you why. Write one corrected read. Keep what still holds, change what they corrected, and quote only their own words. This is the last message.";
+  }
+  if (stage === "read") {
+    const thin = chat.people < CAPS.minPeople
+      ? " They have told you about fewer than two people, so say in the insight that this is an early read."
+      : "";
+    return `You have asked ${asked} questions, which is the limit. Write the read now.${thin}`;
+  }
+  const lines = [`This will be question ${asked + 1} of at most ${CAPS.maxQuestions}.`];
+  if (chat.people < CAPS.minPeople && asked >= 2) lines.push("You have not heard about two different people yet. Work towards a second one.");
+  if (chat.turns[asked - 1]?.followUp) lines.push("Your last question was already a follow-up, so move to another topic now.");
+  lines.push(
+    stage === "askOrRead"
+      ? "If you can say something true and back it with their words, write the read. If not, ask one more question."
+      : "Ask one question. It is too early for a read.",
+  );
+  return lines.join(" ");
+}
+
+const words = (s: string) =>
+  s.toLowerCase().replace(/[‘’]/g, "'").replace(/[^\p{L}\p{N}']+/gu, " ").trim();
+
+/** True only if they really said it. */
+export function saidIt(quote: string, chat: Chat): boolean {
+  const q = words(quote);
+  if (q.length < 3) return false;
+  return [...chat.turns.map(t => t.answer ?? ""), chat.correction ?? ""].some(a => ` ${words(a)} `.includes(` ${q} `));
+}
+
+const BANNED = /\b(journey|you deserve|that's valid|leagues?|anxious attachment|avoidant|attachment style|trauma|narcissis\w*)\b/i;
+
+export interface Problems {
+  /** Never shown to anyone: the reply is thrown away if these remain. */
+  serious: string[];
+  /** Style slips. Worth one more try, not worth failing the chat. */
+  minor: string[];
+}
+
+export function check(ai: AiReply, chat: Chat): Problems {
+  const serious: string[] = [];
+  const minor: string[] = [];
+  const r = ai.reply;
+  if (r.kind === "question") {
+    if (!r.text.trim()) serious.push("The question was empty.");
+    if (r.text.length > 400) serious.push("The question was far too long.");
+    if ((r.text.match(/\?/g) ?? []).length > 1) minor.push("Ask one question, not two.");
+    if (r.options.length === 1 || r.options.length > 4) minor.push("Give 3 or 4 options, or none.");
+    if (r.follow_up && chat.turns[chat.turns.length - 1]?.followUp) minor.push("Don't follow up twice in a row. Move to another topic.");
+    if (chat.turns.some(t => words(t.question) === words(r.text))) serious.push("You already asked that. Ask something new.");
+    if (BANNED.test([r.text, ...r.options].join(" "))) minor.push("Don't use words your rules ban, or clinical terms.");
+  }
+  if (r.kind === "read") {
+    const body = [r.name, r.mirror, r.insight, r.nudge, r.closing];
+    if (body.some(s => !s.trim())) serious.push("Fill in every part of the read.");
+    const made = r.evidence.filter(e => !saidIt(e.quote, chat));
+    if (made.length) minor.push(`These quotes are not in their answers, copy their exact words: ${made.map(e => `"${e.quote}"`).join(", ")}`);
+    if (r.evidence.length - made.length < CAPS.minEvidence) serious.push(`Give at least ${CAPS.minEvidence} quotes copied word for word from their answers.`);
+    if (BANNED.test(body.join(" "))) serious.push("Don't use words your rules ban, or clinical terms.");
+  }
+  if (r.kind === "support" && !r.text.trim()) serious.push("Write something caring.");
+  return { serious, minor };
+}
+
+/** Only quotes they really said survive, whatever the AI sent. */
+export const trimRead = (read: ReadReply, chat: Chat): ReadReply => ({
+  ...read,
+  evidence: read.evidence.filter(e => saidIt(e.quote, chat)).slice(0, 4),
+});
+
+/** A plain safety net that doesn't depend on the AI noticing. */
+export const soundsUnsafe = (text: string) =>
+  /\b(kill(ing)? myself|end(ing)? my life|suicid\w*|want to die|wanna die|don'?t want to (live|be alive)|(self[- ]?harm|cut(ting)? myself|hurt(ing)? myself))\b/i.test(
+    text.replace(/[‘’]/g, "'"),
+  );
+
+export const SUPPORT_TEXT =
+  "That sounds really heavy, and it matters more than a pattern check. Please talk to someone you trust or a professional about it.";
