@@ -4,6 +4,7 @@ import { NoAnswer, toMessages, type Ask } from "./_lib/pattern/turn";
 import { saidIt, stageOf, type AiReply, type Chat } from "./_lib/pattern/engine";
 import { CAPS, MemoryCounter, pickCounter, SupabaseCounter } from "./_lib/pattern/limits";
 import { connect, haiku } from "./_lib/pattern/ai";
+import { cleanEmail, patternEmail, type Post } from "./_lib/pattern/email";
 import { pickSecret } from "./_lib/pattern/token";
 import { SYSTEM_PROMPT } from "./_lib/pattern/rules";
 
@@ -112,7 +113,8 @@ describe("caps", () => {
       view = (await (await post({ chat: view.chat, text }, d)).json()) as View;
     }
     expect(seen).toEqual(["talkOrRead", "talk", "talk", "talk"]);
-    expect(view).toEqual({ messages: ["Got it."], options: [], open: false });
+    expect(view).toMatchObject({ messages: ["Got it."], options: [], open: false });
+    expect((await post({ chat: view.chat, text: "more" }, d)).status).toBe(400);
   });
 });
 
@@ -216,6 +218,64 @@ describe("rate limits", () => {
   });
 });
 
+describe("emailing the pattern", () => {
+  const setup = (fail = false) => {
+    const sent: { to: string; text: string; html: string }[] = [];
+    const kept: string[] = [];
+    const mail: Post = {
+      mailer: { name: "test", send: async (to, m) => { if (fail) throw new Error(`no ${to}`); sent.push({ to, ...m }); } },
+      keep: async email => { kept.push(email); },
+    };
+    return { sent, kept, d: deps({ post: mail }) };
+  };
+
+  it("sends only the pattern, and keeps the address only when they tick the box", async () => {
+    const { sent, kept, d } = setup();
+    const { view } = await play(d);
+    expect(view!.canEmail).toBe(true);
+    expect((await post({ chat: view!.chat, email: " Sam@Example.com " }, d)).status).toBe(200);
+    expect(kept).toEqual([]);
+    expect((await post({ chat: view!.chat, email: "sam@example.com", news: true }, d)).status).toBe(200);
+    expect(kept).toEqual(["sam@example.com"]);
+    expect(sent.map(s => s.to)).toEqual(["sam@example.com", "sam@example.com"]);
+    expect(sent[0].text).toContain("You cool off when they warm up.");
+    expect(sent[0].text).toContain("We didn't keep your address.");
+    expect(sent[0].text + sent[0].html).not.toContain("went flat");
+    expect((await post({ chat: view!.chat, email: "sam@example.com" }, d)).status).toBe(429);
+  });
+
+  it("won't send without a real pattern, a sender or a proper address", async () => {
+    const { sent, d } = setup();
+    const early = await start(d);
+    expect(early.canEmail).toBeUndefined();
+    expect((await post({ chat: early.chat, email: "a@b.co" }, d)).status).toBe(400);
+    const { view } = await play();
+    expect(view!.canEmail).toBeUndefined();
+    expect((await post({ chat: view!.chat, email: "a@b.co" })).status).toBe(503);
+    for (const bad of ["a@b", "a@b.co,c@d.co", "a@b.co\nBcc: c@d.co", "<a@b.co>", 7]) expect(cleanEmail(bad)).toBeNull();
+    expect(sent).toEqual([]);
+  });
+
+  it("limits how often one person can be emailed", async () => {
+    const { d } = setup();
+    const codes: number[] = [];
+    for (let i = 0; i < 3; i++) codes.push((await post({ chat: (await play(d)).view!.chat, email: "a@b.co" }, d)).status);
+    expect(codes).toEqual([200, 200, 429]);
+  });
+
+  it("says so when sending fails, without logging the address", async () => {
+    const { d } = setup(true);
+    const res = await post({ chat: (await play(d)).view!.chat, email: "a@b.co" }, d);
+    expect([res.status, await res.json()]).toEqual([502, { error: "email_failed" }]);
+    expect(JSON.stringify(vi.mocked(console.error).mock.calls)).not.toContain("a@b.co");
+  });
+
+  it("escapes what goes into the email", () => {
+    const r = read().reply as Parameters<typeof patternEmail>[0];
+    expect(patternEmail({ ...r, name: "<img src=x>" }, "https://x", false).html).not.toContain("<img");
+  });
+});
+
 describe("safety", () => {
   it("stops for someone at risk without waiting for the AI", async () => {
     const q = await start();
@@ -231,7 +291,7 @@ describe("safety", () => {
     edited.people = 9;
     const forged = `${Buffer.from(JSON.stringify(edited)).toString("base64url")}.${sig}`;
     expect((await post({ chat: forged, text: "hi" })).status).toBe(400);
-    expect((await post({ chat: q.chat, text: "hi" }, deps({ now: () => Date.now() + 25 * 3600_000 }))).status).toBe(410);
+    expect((await post({ chat: q.chat, text: "hi" }, deps({ now: () => Date.now() + 8 * 86_400_000 }))).status).toBe(410);
     expect((await post(START, deps(), { origin: "https://evil.example" })).status).toBe(403);
     expect(GET().status).toBe(405);
   });

@@ -1,32 +1,82 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { OPENER } from "../../api/_lib/pattern/opener";
-import { sendToServer, type Reply, type Send } from "@/lib/patternApi";
+import { ChatError, emailFromServer, sendToServer, type Reply, type Send, type SendEmail } from "@/lib/patternApi";
+import { loadChat, patternText, saveChat, type Line, type Saved } from "@/lib/savedChat";
 import "./PatternChat.css";
 
-/** The pattern chat. It opens straight into the conversation and stays there. */
-
-interface Line {
-  from: "them" | "you";
-  text: string;
-  /** The pattern's name, shown above the first message of the read. */
-  name?: string;
-}
-
-export interface Saved {
-  lines: Line[];
-  last: Reply | null;
-}
+/** The pattern chat. It opens straight into the conversation, or back where they left it. */
 
 interface Props {
   send?: Send;
-  saved?: Saved;
-  onChange?: (s: Saved) => void;
+  email?: SendEmail;
+  save?: (text: string) => void;
 }
 
 const wait = (ms: number) => new Promise(r => setTimeout(r, ms));
 const START: Line[] = OPENER.map(text => ({ from: "them", text }));
 
-const PatternChat = ({ send = sendToServer, saved, onChange }: Props) => {
+function download(text: string) {
+  const url = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
+  const a = Object.assign(document.createElement("a"), { href: url, download: "my-dating-pattern.txt" });
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/** What they can do with their pattern. Shown once they have it, and never in the way of it. */
+const Keep = ({ text, onSave, onEmail, onAgain }: { text: string; onSave: (text: string) => void; onEmail?: (email: string, news: boolean) => Promise<void>; onAgain?: () => void }) => {
+  const [asking, setAsking] = useState(false);
+  const [email, setEmail] = useState("");
+  const [news, setNews] = useState(false);
+  const [state, setState] = useState<"" | "sending" | "sent">("");
+  const [error, setError] = useState("");
+  const form = useRef<HTMLFormElement>(null);
+
+  useEffect(() => {
+    if (asking) form.current?.scrollIntoView?.({ block: "end" });
+  }, [asking]);
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (state === "sending" || !onEmail) return;
+    setState("sending");
+    setError("");
+    try {
+      await onEmail(email.trim(), news);
+      setState("sent");
+      setAsking(false);
+    } catch (err) {
+      setState("");
+      setError(err instanceof Error ? err.message : "We couldn't send it. You can save a copy instead.");
+    }
+  };
+
+  return (
+    <div className="pc-keep">
+      <div className="pc-links">
+        <button type="button" onClick={() => onSave(text)}>Save a copy</button>
+        {onEmail && state !== "sent" && <button type="button" aria-expanded={asking} onClick={() => setAsking(a => !a)}>Email it to me</button>}
+        {onAgain && <button type="button" onClick={onAgain}>New chat</button>}
+      </div>
+      {asking && (
+        <form ref={form} onSubmit={submit}>
+          <div className="pc-email">
+            <input type="email" required maxLength={254} autoComplete="email" aria-label="Your email" placeholder="Your email" value={email} onChange={e => setEmail(e.target.value)} />
+            <button type="submit" disabled={state === "sending"}>{state === "sending" ? "Sending" : "Send"}</button>
+          </div>
+          <label>
+            <input type="checkbox" checked={news} onChange={e => setNews(e.target.checked)} />
+            Meant2Bae can email me now and then too
+          </label>
+        </form>
+      )}
+      {state === "sent" && <p role="status">Sent. Check your inbox.</p>}
+      {error && <p className="pc-error" role="alert">{error}</p>}
+    </div>
+  );
+};
+
+const PatternChat = ({ send = sendToServer, email = emailFromServer, save = download }: Props) => {
+  const [saved] = useState(loadChat);
   const [lines, setLines] = useState<Line[]>(saved?.lines ?? START);
   const [last, setLast] = useState<Reply | null>(saved?.last ?? null);
   const [text, setText] = useState("");
@@ -34,14 +84,13 @@ const PatternChat = ({ send = sendToServer, saved, onChange }: Props) => {
   const [error, setError] = useState("");
   const end = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLTextAreaElement>(null);
-  const open = last?.open ?? true;
+  const [over, setOver] = useState(false);
+  const open = !over && (last?.open ?? true);
+  const pattern = patternText(lines);
 
   useEffect(() => {
     end.current?.scrollIntoView?.({ block: "end" });
   }, [lines, busy, error]);
-  useEffect(() => {
-    if (!busy) onChange?.({ lines, last });
-  }, [busy, lines, last, onChange]);
 
   const say = async (raw: string) => {
     const said = raw.trim();
@@ -50,23 +99,36 @@ const PatternChat = ({ send = sendToServer, saved, onChange }: Props) => {
     setBusy(true);
     setError("");
     setText("");
-    setLines([...before, { from: "you", text: said }]);
+    const mine: Line[] = [...before, { from: "you", text: said }];
+    setLines(mine);
     try {
       const reply = await send(said, last?.chat);
-      for (const [i, message] of reply.messages.entries()) {
+      const theirs = reply.messages.map((message, i): Line => ({ from: "them", text: message, name: i ? undefined : reply.name }));
+      // Kept before it's shown, so closing the page halfway loses nothing. A chat that turned to someone's safety is forgotten.
+      saveChat(reply.support ? null : { lines: [...mine, ...theirs], last: reply });
+      for (const [i, line] of theirs.entries()) {
         // Longer things arrive one message at a time, at reading speed.
-        if (i) await wait(Math.min(2200, 500 + reply.messages[i - 1].length * 12));
-        setLines(l => [...l, { from: "them", text: message, name: i ? undefined : reply.name }]);
+        if (i) await wait(Math.min(2200, 500 + theirs[i - 1].text.length * 12));
+        setLines(l => [...l, line]);
       }
       setLast(reply);
     } catch (e) {
       setLines(before);
-      setText(raw);
+      if (e instanceof ChatError && e.over) setOver(true);
+      else setText(raw);
       setError(e instanceof Error ? e.message : "That didn't go through. Send it again.");
     } finally {
       setBusy(false);
       box.current?.focus({ preventScroll: true });
     }
+  };
+
+  const again = () => {
+    saveChat(null);
+    setLines(START);
+    setLast(null);
+    setOver(false);
+    setError("");
   };
 
   const onKey = (e: KeyboardEvent) => {
@@ -110,6 +172,18 @@ const PatternChat = ({ send = sendToServer, saved, onChange }: Props) => {
             </p>
           )}
           {error && <p className="pc-error" role="alert">{error}</p>}
+          {!busy && pattern && !last?.support && (
+            <Keep
+              key={pattern}
+              text={pattern}
+              onSave={save}
+              onEmail={last?.canEmail && !over ? (to, news) => email(to, news, last.chat) : undefined}
+              onAgain={!open || saved ? again : undefined}
+            />
+          )}
+          {!busy && over && !pattern && (
+            <div className="pc-keep pc-links"><button type="button" onClick={again}>New chat</button></div>
+          )}
           <div ref={end} />
         </div>
       </div>

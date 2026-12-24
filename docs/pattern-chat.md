@@ -26,10 +26,30 @@ All in `api/_lib/pattern/limits.ts` and enforced by the server.
 | Chats per visitor | 3 a day (`PATTERN_CHATS_PER_DAY`) |
 | Chats per internet address | 20 a day (`PATTERN_CHATS_PER_ADDRESS`), since phones on one network can share one |
 | Requests per chat | 16 |
+| Coming back to a chat | For 7 days |
+| Pattern emails | 2 per chat, 2 a day to one address, 6 a day from one internet address, 300 a day in all |
 | AI calls, whole site | 2,000 a day (`PATTERN_AI_CALLS_PER_DAY`) |
 
 The visitor limit uses a cookie, so clearing cookies gets around it. The address and whole-site
 limits are the backstop.
+
+## What is kept, and where
+
+The conversation is kept only in the visitor's own browser (`localStorage`, `src/lib/savedChat.ts`),
+so they can close the page and carry on for up to 7 days. A chat that turned to someone's safety is
+forgotten straight away. The page sends the conversation with each message, signed so it can't be
+edited, and the server forgets it once it has replied. It is passed to Claude to write the reply.
+
+Supabase holds counts under random ids and one-way fingerprints, which disappear by themselves, and
+the addresses of people who ticked "Meant2Bae can email me now and then". Nothing anyone said.
+
+## Saving the pattern
+
+Once someone has their pattern they can save it as a text file, or have it emailed. Neither is
+needed to see it. "Email it to me" appears only when a sender is set up in Vercel:
+`MAIL_PROVIDER=gmail` with `GMAIL_EMAIL` and `GMAIL_APP_PASSWORD`, or `MAIL_PROVIDER=resend` with
+`RESEND_API_KEY` and `MAIL_FROM`. The sender's own Sent folder or log will hold the emails, which
+contain the pattern but no quotes from the chat.
 
 ## No made-up answers
 
@@ -44,8 +64,9 @@ A word check on the server does this without relying on the AI.
 No keys to create or copy.
 
 1. In the Supabase project's SQL editor, run
-   `supabase/migrations/20261224060000_pattern_chat_limits.sql`. It adds the counters for the
-   daily limits, which only the server can use. Vercel runs many copies of the server, so limits
+   `supabase/migrations/20261224060000_pattern_chat_limits.sql` and
+   `20261224070000_pattern_chat_emails.sql`. They add the counters for the daily limits and the
+   email list, which only the server can use. Vercel runs many copies of the server, so limits
    counted in memory would limit nobody.
 2. In Vercel, add the Supabase integration and link that Supabase project to this one, for
    Production and Preview. It fills in `SUPABASE_URL` and the secret key. The secret that signs

@@ -1,30 +1,48 @@
 import type { View } from "../../api/pattern";
 
-/** One message to the pattern chat. The rules and limits live on the server. */
+/** Talks to the pattern chat. The rules and limits live on the server. */
 
 const MESSAGES: Record<string, string> = {
   chats_used_up: "That's all your chats for today. Come back tomorrow.",
   chat_used_up: "This chat has gone as far as it can.",
   busy_today: "We've hit today's limit for everyone. Please try again tomorrow.",
   not_connected: "The chat isn't connected yet.",
-  chat_expired: "This chat is too old to pick up again. Reload to talk again.",
+  chat_expired: "This chat is too old to pick up again.",
+  bad_chat: "This chat can't be picked up again.",
   answer_too_long: "That's a bit long. Keep it under 500 characters.",
   no_answer: "That didn't go through. Send it again.",
+  bad_email: "That email doesn't look right.",
+  email_limit: "We've sent as many as we can for today. You can save a copy instead.",
+  email_failed: "We couldn't send it just now. You can save a copy instead.",
+  no_email: "We can't send email right now. You can save a copy instead.",
 };
+const OVER = ["chat_used_up", "chat_expired", "bad_chat"];
+
+/** `message` can be shown as it is. `over` means this chat can't go on, so offer a new one. */
+export class ChatError extends Error {
+  constructor(message: string, public over = false) {
+    super(message);
+  }
+}
 
 export type Reply = View;
-/** Rejects with an Error whose message can be shown as it is. */
 export type Send = (text: string, chat?: string) => Promise<Reply>;
+export type SendEmail = (email: string, news: boolean, chat?: string) => Promise<void>;
 
-export const sendToServer: Send = async (text, chat) => {
+async function post(body: Record<string, unknown>) {
   const res = await fetch("/api/pattern", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ text, chat }),
+    body: JSON.stringify(body),
   }).catch(() => {
-    throw new Error("Couldn't connect. Send it again.");
+    throw new ChatError("Couldn't connect. Try again.");
   });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(MESSAGES[data.error] ?? MESSAGES.no_answer);
-  return data as Reply;
+  if (!res.ok) throw new ChatError(MESSAGES[data.error] ?? MESSAGES.no_answer, OVER.includes(data.error));
+  return data;
+}
+
+export const sendToServer: Send = (text, chat) => post({ text, chat });
+export const emailFromServer: SendEmail = async (email, news, chat) => {
+  await post({ email, news, chat });
 };

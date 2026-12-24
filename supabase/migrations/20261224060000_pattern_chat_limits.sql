@@ -2,7 +2,7 @@
 --
 -- Only the site's server, using the project's secret key, can count. Visitors, signed in or
 -- not, can't read, change or call any of this, even with the public key.
--- Nothing personal is kept: visitors are random ids and addresses are one-way fingerprints.
+-- Nothing anyone says is kept: visitors are random ids and addresses are one-way fingerprints.
 
 create schema if not exists pattern_private;
 revoke all on schema pattern_private from public, anon, authenticated;

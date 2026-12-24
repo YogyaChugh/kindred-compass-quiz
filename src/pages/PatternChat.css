@@ -57,6 +57,17 @@
 .pc-taps button:hover { background: #fff; }
 .pc-help { margin: 0 0 16px; }
 .pc-help a { color: var(--pc-crimson); }
+.pc-keep { margin: 8px 0 12px; font-size: 16px; }
+.pc-keep p { margin: 4px 0 0; text-align: left; }
+.pc-links { display: flex; flex-wrap: wrap; gap: 0 22px; }
+.pc-links button { min-height: 44px; padding: 0; border: 0; background: none; color: var(--pc-crimson); font: inherit; text-decoration: underline; text-underline-offset: 4px; cursor: pointer; }
+.pc-email { display: flex; gap: 8px; max-width: 440px; margin-top: 4px; }
+.pc-email input { flex: 1; min-width: 0; min-height: 46px; padding: 0 16px; border: 1.5px solid #f0cdd8; border-radius: 23px; background: #fff; color: inherit; font: inherit; }
+.pc-email input:focus { outline: 0; border-color: #d77c99; }
+.pc-email button { min-height: 46px; padding: 0 20px; border: 0; border-radius: 23px; background: var(--pc-crimson); color: #fff; font: inherit; font-weight: 500; cursor: pointer; }
+.pc-email button:disabled { opacity: 0.6; }
+.pc-keep label { display: flex; align-items: center; gap: 10px; min-height: 44px; }
+.pc-keep input[type="checkbox"] { width: 20px; height: 20px; accent-color: var(--pc-crimson); }
 .pc-error { margin: 0 0 12px; text-align: right; color: var(--pc-crimson); font-size: 15px; }
 .pc-box {
   display: flex;

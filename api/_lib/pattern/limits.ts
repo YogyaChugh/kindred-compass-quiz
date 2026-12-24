@@ -11,9 +11,13 @@ export const CAPS = {
   maxAfter: 4,
   /** Requests one chat can make: 10 answers, 4 messages after the read, and a couple of retries on a bad connection. */
   maxTurnsPerChat: 16,
-  chatHours: 24,
+  /** How long someone can come back to a chat. The browser forgets it after this too. */
+  chatDays: 7,
   maxBodyBytes: 60_000,
 };
+
+/** For "Email it to me". Low, because anyone can type someone else's address. */
+export const EMAIL_CAPS = { perChat: 2, perRecipientPerDay: 2, perAddressPerDay: 6, siteWidePerDay: 300 };
 
 type Env = Record<string, string | undefined>;
 
@@ -61,20 +65,26 @@ export class SupabaseCounter implements Counter {
   constructor(private url: string, private key: string, private f: typeof fetch = fetch) {}
 
   async add(key: string, ttlSeconds: number, by = 1) {
-    const headers: Record<string, string> = { apikey: this.key, "content-type": "application/json" };
-    // The older service_role key is a signed token and has to be sent this way too.
-    if (this.key.startsWith("eyJ")) headers.authorization = `Bearer ${this.key}`;
-    const res = await this.f(`${this.url.replace(/\/+$/, "")}/rest/v1/rpc/pattern_count`, {
-      method: "POST",
-      headers,
-      body: JSON.stringify({ p_key: key, p_ttl_seconds: ttlSeconds, p_by: by }),
-      signal: AbortSignal.timeout(5000),
-    });
-    if (!res.ok) throw new Error(`rate limit store ${res.status}`);
-    const n = await res.json();
+    const n = await callSupabase(this.url, this.key, "pattern_count", { p_key: key, p_ttl_seconds: ttlSeconds, p_by: by }, this.f);
     if (typeof n !== "number") throw new Error("rate limit store gave no count");
     return n;
   }
+}
+
+/** Runs one of the chat's own database functions with the secret key. */
+export async function callSupabase(url: string, key: string, name: string, args: Record<string, unknown>, f: typeof fetch = fetch): Promise<unknown> {
+  const headers: Record<string, string> = { apikey: key, "content-type": "application/json" };
+  // The older service_role key is a signed token and has to be sent this way too.
+  if (key.startsWith("eyJ")) headers.authorization = `Bearer ${key}`;
+  const res = await f(`${url.replace(/\/+$/, "")}/rest/v1/rpc/${name}`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify(args),
+    signal: AbortSignal.timeout(5000),
+  });
+  if (!res.ok) throw new Error(`supabase ${name} ${res.status}`);
+  const text = await res.text();
+  return text ? JSON.parse(text) : null;
 }
 
 const memory = new MemoryCounter();

@@ -3,20 +3,23 @@ import Anthropic from "@anthropic-ai/sdk";
 import { connect, haiku } from "./_lib/pattern/ai.js";
 import { applyReply, hear, newChat, nextReply, type Ask, type Said } from "./_lib/pattern/turn.js";
 import { soundsUnsafe, SUPPORT_TEXT, type Chat } from "./_lib/pattern/engine.js";
-import { CAPS, pickCounter, rateLimits, type Counter } from "./_lib/pattern/limits.js";
+import { CAPS, EMAIL_CAPS, pickCounter, rateLimits, type Counter } from "./_lib/pattern/limits.js";
+import { cleanEmail, patternEmail, pickPost, type Post } from "./_lib/pattern/email.js";
 import { fingerprint, open, pickSecret, seal } from "./_lib/pattern/token.js";
 
 /**
  * POST /api/pattern: the dating pattern chat.
  *   { text }        their reply to the opener, which starts a chat
  *   { text, chat }  everything they say after that
+ *   { email, chat, news }  emails them the pattern they were given
  * `chat` is the signed token from the previous reply. Every reply is a View.
  */
 
 const DAY = 24 * 60 * 60;
 const COOKIE = "kc_visitor";
 
-export type View = Said & { chat?: string };
+/** `canEmail` is there once they have a pattern and a sender is set up. */
+export type View = Said & { chat?: string; canEmail?: true };
 
 class Stop extends Error {
   constructor(public status: number, public code: string) {
@@ -31,6 +34,8 @@ export interface Deps {
   secret: string | null;
   /** Null when no AI is connected. */
   ask: Ask | null;
+  /** Null when no email sender is set up. */
+  post?: Post | null;
   now: () => number;
 }
 
@@ -85,6 +90,38 @@ export async function handle(request: Request, deps: Deps): Promise<Response> {
       if ((await counter.add(`pattern:ai:${today}`, DAY)) > limits.aiCallsPerDay) throw new Stop(429, "busy_today");
     };
 
+    if (body.email !== undefined) {
+      const chat = open<Chat>(body.chat, secret);
+      if (!chat?.read) throw new Stop(400, "bad_chat");
+      if (now() - chat.startedAt > CAPS.chatDays * DAY * 1000) throw new Stop(410, "chat_expired");
+      if (!deps.post) throw new Stop(503, "no_email");
+      const email = cleanEmail(body.email);
+      if (!email) throw new Stop(400, "bad_email");
+      const caps: [string, number][] = [
+        [`pattern:mail:chat:${chat.id}`, EMAIL_CAPS.perChat],
+        [`pattern:mail:to:${fingerprint(email, secret)}:${today}`, EMAIL_CAPS.perRecipientPerDay],
+        [`pattern:mail:from:${fingerprint(addressOf(request), secret)}:${today}`, EMAIL_CAPS.perAddressPerDay],
+        [`pattern:mail:${today}`, EMAIL_CAPS.siteWidePerDay],
+      ];
+      for (const [key, cap] of caps) {
+        if ((await counter.add(key, CAPS.chatDays * DAY)) > cap) throw new Stop(429, "email_limit");
+      }
+      const site = (env.SITE_URL || url.origin).replace(/\/+$/, "");
+      const { mailer, keep } = deps.post;
+      let kept = false;
+      if (body.news === true && keep) {
+        kept = await keep(email).then(() => true, () => false);
+        if (!kept) console.error("pattern chat: couldn't keep an address");
+      }
+      try {
+        await mailer.send(email, patternEmail(chat.read, site, kept));
+      } catch {
+        console.error("pattern chat: the email sender failed");
+        throw new Stop(502, "email_failed");
+      }
+      return json({ sent: true });
+    }
+
     const text = clean(body.text, CAPS.maxAnswerChars);
     if (!text) throw new Stop(400, "empty_answer");
     if (text.length > CAPS.maxAnswerChars) throw new Stop(400, "answer_too_long");
@@ -95,15 +132,15 @@ export async function handle(request: Request, deps: Deps): Promise<Response> {
       if (!saved?.turns || !saved.after) throw new Stop(400, "bad_chat");
       chat = saved;
     }
-    if (now() - chat.startedAt > CAPS.chatHours * 3600_000) throw new Stop(410, "chat_expired");
+    if (now() - chat.startedAt > CAPS.chatDays * DAY * 1000) throw new Stop(410, "chat_expired");
     if (!hear(chat, text)) throw new Stop(400, "bad_chat");
     if (soundsUnsafe(text)) return json({ messages: [SUPPORT_TEXT], options: [], support: true, open: false } satisfies View);
 
     const reply = async () => {
       // Counted on the server, so replaying an old step doesn't buy extra turns.
-      if ((await counter.add(`pattern:chat:${chat.id}`, DAY)) > CAPS.maxTurnsPerChat) throw new Stop(429, "chat_used_up");
+      if ((await counter.add(`pattern:chat:${chat.id}`, CAPS.chatDays * DAY)) > CAPS.maxTurnsPerChat) throw new Stop(429, "chat_used_up");
       const said = applyReply(chat, await nextReply(chat, ask, onCall));
-      const view: View = said.open ? { ...said, chat: seal(chat, secret) } : said;
+      const view: View = said.support ? said : { ...said, chat: seal(chat, secret), ...(chat.read && deps.post ? { canEmail: true } : {}) };
       return json(view, 200, headers);
     };
     if (body.chat !== undefined) return await reply();
@@ -142,7 +179,7 @@ export async function handle(request: Request, deps: Deps): Promise<Response> {
 export function POST(request: Request): Promise<Response> {
   const env = process.env as Env;
   const ai = connect(env, request.headers.get("x-vercel-oidc-token"));
-  return handle(request, { env, counter: pickCounter(env), secret: pickSecret(env), ask: ai && haiku(ai), now: Date.now });
+  return handle(request, { env, counter: pickCounter(env), secret: pickSecret(env), ask: ai && haiku(ai), post: pickPost(env), now: Date.now });
 }
 
 export function GET(): Response {
