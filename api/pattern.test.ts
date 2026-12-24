@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GET, handle, type Deps, type View } from "./pattern";
-import { NoAnswer, toMessages, type Ask } from "./_lib/pattern/ai";
+import { NoAnswer, toMessages, type Ask } from "./_lib/pattern/turn";
 import { saidIt, stageOf, type AiReply, type Chat } from "./_lib/pattern/engine";
 import { CAPS, MemoryCounter, pickCounter, UpstashCounter } from "./_lib/pattern/limits";
 import { pickSecret } from "./_lib/pattern/token";

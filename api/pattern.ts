@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
 import Anthropic from "@anthropic-ai/sdk";
 import { QUESTION_MAP } from "../src/lib/questions.js";
-import { haiku, nextReply, type Ask } from "./_lib/pattern/ai.js";
-import { soundsUnsafe, SUPPORT_TEXT, trimRead, type AiReply, type Chat } from "./_lib/pattern/engine.js";
+import { haiku } from "./_lib/pattern/ai.js";
+import { applyReply, nextReply, readText, type Ask } from "./_lib/pattern/turn.js";
+import { soundsUnsafe, SUPPORT_TEXT, type AiReply, type Chat } from "./_lib/pattern/engine.js";
 import { CAPS, pickCounter, rateLimits, type Counter } from "./_lib/pattern/limits.js";
 import { fingerprint, open, pickSecret, seal } from "./_lib/pattern/token.js";
 
@@ -80,7 +81,7 @@ const viewRead = (chat: Chat, secret: string): View => {
     type: "read",
     chat: seal(chat, secret),
     name: r.name,
-    text: [r.mirror, r.insight, r.nudge, r.closing].map(s => s.trim()).join(" "),
+    text: readText(r),
     evidence: r.evidence,
     askIfItFits: chat.phase === "checking",
   };
@@ -88,19 +89,11 @@ const viewRead = (chat: Chat, secret: string): View => {
 
 /** Puts the AI's reply into the chat and turns it into what the page shows. */
 function apply(chat: Chat, ai: AiReply, secret: string): View {
-  const r = ai.reply;
-  chat.people = Math.max(chat.people, new Set(ai.people.map(p => p.who.trim().toLowerCase()).filter(Boolean)).size);
-  if (r.kind === "support") return { type: "support", text: r.text };
-  if (r.kind === "question") {
-    const options = r.options.map(o => o.trim()).filter(Boolean).slice(0, 4);
-    chat.turns.push({ question: r.text.trim(), options, followUp: r.follow_up });
-    return { type: "question", chat: seal(chat, secret), number: chat.turns.length, max: CAPS.maxQuestions, text: r.text.trim(), options };
-  }
-  const redo = chat.phase === "checking";
-  chat.read = trimRead(r, chat);
-  if (redo) chat.revisions += 1;
-  chat.phase = chat.revisions < CAPS.maxRevisions ? "checking" : "done";
-  return viewRead(chat, secret);
+  applyReply(chat, ai);
+  if (ai.reply.kind === "support") return { type: "support", text: ai.reply.text };
+  if (ai.reply.kind === "read") return viewRead(chat, secret);
+  const { question, options } = chat.turns[chat.turns.length - 1];
+  return { type: "question", chat: seal(chat, secret), number: chat.turns.length, max: CAPS.maxQuestions, text: question, options };
 }
 
 export async function handle(request: Request, deps: Deps): Promise<Response> {
