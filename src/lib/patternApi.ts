@@ -6,7 +6,7 @@ const MESSAGES: Record<string, string> = {
   chats_used_up: "That's all your chats for today. Come back tomorrow.",
   chat_used_up: "This chat has gone as far as it can.",
   busy_today: "We've hit today's limit for everyone. Please try again tomorrow.",
-  not_connected: "The chat isn't connected yet.",
+  not_connected: "The chat isn't open right now. Please come back a little later.",
   chat_expired: "This chat is too old to pick up again.",
   bad_chat: "This chat can't be picked up again.",
   answer_too_long: "That's a bit long. Keep it under 500 characters.",
