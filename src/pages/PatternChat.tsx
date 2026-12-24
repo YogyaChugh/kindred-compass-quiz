@@ -23,10 +23,9 @@ function download(text: string) {
 }
 
 /** What they can do with their pattern. Shown once they have it, and never in the way of it. */
-const Keep = ({ text, onSave, onEmail, onAgain }: { text: string; onSave: (text: string) => void; onEmail?: (email: string, news: boolean) => Promise<void>; onAgain?: () => void }) => {
+const Keep = ({ text, onSave, onEmail, onAgain }: { text: string; onSave: (text: string) => void; onEmail?: (email: string) => Promise<void>; onAgain?: () => void }) => {
   const [asking, setAsking] = useState(false);
   const [email, setEmail] = useState("");
-  const [news, setNews] = useState(false);
   const [state, setState] = useState<"" | "sending" | "sent">("");
   const [error, setError] = useState("");
   const form = useRef<HTMLFormElement>(null);
@@ -41,7 +40,7 @@ const Keep = ({ text, onSave, onEmail, onAgain }: { text: string; onSave: (text:
     setState("sending");
     setError("");
     try {
-      await onEmail(email.trim(), news);
+      await onEmail(email.trim());
       setState("sent");
       setAsking(false);
     } catch (err) {
@@ -63,10 +62,6 @@ const Keep = ({ text, onSave, onEmail, onAgain }: { text: string; onSave: (text:
             <input type="email" required maxLength={254} autoComplete="email" aria-label="Your email" placeholder="Your email" value={email} onChange={e => setEmail(e.target.value)} />
             <button type="submit" disabled={state === "sending"}>{state === "sending" ? "Sending" : "Send"}</button>
           </div>
-          <label>
-            <input type="checkbox" checked={news} onChange={e => setNews(e.target.checked)} />
-            Meant2Bae can email me now and then too
-          </label>
         </form>
       )}
       {state === "sent" && <p role="status">Sent. Check your inbox.</p>}
@@ -177,7 +172,7 @@ const PatternChat = ({ send = sendToServer, email = emailFromServer, save = down
               key={pattern}
               text={pattern}
               onSave={save}
-              onEmail={last?.canEmail && !over ? (to, news) => email(to, news, last.chat) : undefined}
+              onEmail={last?.canEmail && !over ? to => email(to, last.chat) : undefined}
               onAgain={!open || saved ? again : undefined}
             />
           )}

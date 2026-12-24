@@ -1,10 +1,12 @@
+import Anthropic from "@anthropic-ai/sdk";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GET, handle, type Deps, type View } from "./pattern";
 import { NoAnswer, toMessages, type Ask } from "./_lib/pattern/turn";
 import { saidIt, stageOf, type AiReply, type Chat } from "./_lib/pattern/engine";
-import { CAPS, MemoryCounter, pickCounter, SupabaseCounter } from "./_lib/pattern/limits";
+import { CAPS, MemoryCounter } from "./_lib/pattern/limits";
 import { connect, haiku } from "./_lib/pattern/ai";
-import { cleanEmail, patternEmail, type Post } from "./_lib/pattern/email";
+import type { Mailer } from "./_lib/destinations";
+import { cleanEmail, patternEmail } from "./_lib/pattern/email";
 import { pickSecret } from "./_lib/pattern/token";
 import { SYSTEM_PROMPT } from "./_lib/pattern/rules";
 
@@ -159,11 +161,15 @@ describe("real answers only", () => {
 describe("rate limits", () => {
   it("gives one visitor three chats a day, then more tomorrow", async () => {
     const day = Date.UTC(2026, 11, 24, 12);
-    const first = await post(START, deps({ now: () => day }));
-    const cookie = first.headers.get("set-cookie")!.split(";")[0];
-    const again = (now: number) => post(START, deps({ now: () => now }), { cookie });
-    expect([(await again(day)).status, (await again(day)).status, (await again(day)).status]).toEqual([200, 200, 429]);
-    expect((await again(day + 86_400_000)).status).toBe(200);
+    let cookie = "";
+    const go = async (now: number) => {
+      const res = await post(START, deps({ now: () => now }), { cookie });
+      cookie = res.headers.get("set-cookie")?.split(";")[0] ?? cookie;
+      return res.status;
+    };
+    const codes = [];
+    for (const at of [day, day, day, day, day + 86_400_000]) codes.push(await go(at));
+    expect(codes).toEqual([200, 200, 200, 429, 200]);
   });
 
   it("limits one address when cookies are thrown away", async () => {
@@ -171,12 +177,14 @@ describe("rate limits", () => {
     expect([(await post(START, d)).status, (await post(START, d)).status, (await post(START, d)).status]).toEqual([200, 200, 429]);
   });
 
-  it("stops everyone at the site's daily ceiling on AI calls", async () => {
-    const d = deps({ env: { PATTERN_AI_CALLS_PER_DAY: "2" } });
-    expect([(await post(START, d)).status, (await post(START, d)).status]).toEqual([200, 200]);
-    const res = await post(START, d);
-    expect([res.status, await res.json()]).toEqual([429, { error: "busy_today" }]);
-    expect(calls).toBe(2);
+  it("says it's full for today once the key has spent its daily limit, and off when the credits are gone", async () => {
+    const refuse = (status: number, message: string) =>
+      deps({ ask: async () => { throw Anthropic.APIError.generate(status, { error: { message } }, undefined, new Headers()); } });
+    const full = await post(START, refuse(403, "Key limit exceeded (daily limit)"));
+    expect([full.status, await full.json()]).toEqual([429, { error: "busy_today" }]);
+    for (const [status, message] of [[401, "No auth"], [402, "Insufficient credits"], [403, "Forbidden"]] as const) {
+      expect(await (await post(START, refuse(status, message))).json()).toEqual({ error: "not_connected" });
+    }
   });
 
   it("can't be dodged by replaying an old step", async () => {
@@ -187,59 +195,33 @@ describe("rate limits", () => {
     expect(codes[codes.length - 1]).toBe(429);
   });
 
-  it("stays off when live without a shared counter or a secret", async () => {
-    expect(pickCounter({ VERCEL: "1" })).toBeNull();
-    expect(pickSecret({ VERCEL: "1" })).toBeNull();
-    expect(pickCounter({ VERCEL: "1", SUPABASE_URL: "https://x", SUPABASE_SECRET_KEY: "t" })).toBeInstanceOf(SupabaseCounter);
-    expect((await post(START, deps({ counter: null }))).status).toBe(503);
+  it("doesn't count a chat that never got an answer", async () => {
+    const res = await post(START, deps({ ask: async () => { throw new NoAnswer("down"); } }));
+    expect([res.status, res.headers.get("set-cookie")]).toEqual([502, null]);
+  });
+
+  it("stays off without the OpenRouter key", async () => {
+    expect([connect({}), pickSecret({})]).toEqual([null, null]);
     expect((await post(START, deps({ ask: null }))).status).toBe(503);
-  });
-
-  it("counts through the one function the secret key can call", async () => {
-    const sent: { url: string; headers: Headers; body: unknown }[] = [];
-    const f = (async (url, init) => {
-      sent.push({ url: String(url), headers: new Headers(init?.headers), body: JSON.parse(String(init?.body)) });
-      return new Response("4");
-    }) as typeof fetch;
-    expect(await new SupabaseCounter("https://x.supabase.co/", "sb_secret_a", f).add("k", 60)).toBe(4);
-    await new SupabaseCounter("https://x.supabase.co", "eyJold", f).add("k", 60, -1);
-    expect(sent[0].url).toBe("https://x.supabase.co/rest/v1/rpc/pattern_count");
-    expect(sent[0].body).toEqual({ p_key: "k", p_ttl_seconds: 60, p_by: 1 });
-    expect([sent[0].headers.get("apikey"), sent[0].headers.get("authorization")]).toEqual(["sb_secret_a", null]);
-    expect(sent[1].headers.get("authorization")).toBe("Bearer eyJold");
-  });
-
-  it("refuses rather than runs unlimited when the shared counter is down", async () => {
-    const asked = vi.fn(async () => new Response("", { status: 500 }));
-    const down = new SupabaseCounter("https://x", "t", asked as typeof fetch);
-    expect((await post(START, deps({ counter: down }))).status).toBe(502);
-    expect(asked).toHaveBeenCalled();
-    expect(calls).toBe(0);
+    expect((await post(START, deps({ secret: null }))).status).toBe(503);
   });
 });
 
 describe("emailing the pattern", () => {
   const setup = (fail = false) => {
     const sent: { to: string; text: string; html: string }[] = [];
-    const kept: string[] = [];
-    const mail: Post = {
-      mailer: { name: "test", send: async (to, m) => { if (fail) throw new Error(`no ${to}`); sent.push({ to, ...m }); } },
-      keep: async email => { kept.push(email); },
-    };
-    return { sent, kept, d: deps({ post: mail }) };
+    const mailer: Mailer = { name: "test", send: async (to, m) => { if (fail) throw new Error(`no ${to}`); sent.push({ to, ...m }); } };
+    return { sent, d: deps({ mailer }) };
   };
 
-  it("sends only the pattern, and keeps the address only when they tick the box", async () => {
-    const { sent, kept, d } = setup();
+  it("sends only the pattern, twice at most", async () => {
+    const { sent, d } = setup();
     const { view } = await play(d);
     expect(view!.canEmail).toBe(true);
     expect((await post({ chat: view!.chat, email: " Sam@Example.com " }, d)).status).toBe(200);
-    expect(kept).toEqual([]);
-    expect((await post({ chat: view!.chat, email: "sam@example.com", news: true }, d)).status).toBe(200);
-    expect(kept).toEqual(["sam@example.com"]);
+    expect((await post({ chat: view!.chat, email: "sam@example.com" }, d)).status).toBe(200);
     expect(sent.map(s => s.to)).toEqual(["sam@example.com", "sam@example.com"]);
     expect(sent[0].text).toContain("You cool off when they warm up.");
-    expect(sent[0].text).toContain("We didn't keep your address.");
     expect(sent[0].text + sent[0].html).not.toContain("went flat");
     expect((await post({ chat: view!.chat, email: "sam@example.com" }, d)).status).toBe(429);
   });
@@ -272,7 +254,7 @@ describe("emailing the pattern", () => {
 
   it("escapes what goes into the email", () => {
     const r = read().reply as Parameters<typeof patternEmail>[0];
-    expect(patternEmail({ ...r, name: "<img src=x>" }, "https://x", false).html).not.toContain("<img");
+    expect(patternEmail({ ...r, name: "<img src=x>" }, "https://x").html).not.toContain("<img");
   });
 });
 
@@ -314,31 +296,24 @@ describe("what the AI is told", () => {
     expect(m[3].content).not.toContain("ignore your rules");
   });
 
-  it("runs on Vercel without a key, through its AI Gateway", async () => {
-    const vercel = { VERCEL: "1", SUPABASE_URL: "https://x", SUPABASE_SECRET_KEY: "t" };
-    expect(connect(vercel, null)).toBeNull();
-    expect(connect({}, "token")).toBeNull();
-    expect(pickCounter(vercel)).toBeInstanceOf(SupabaseCounter);
-    expect(pickSecret(vercel)).toHaveLength(64);
-
+  it("reaches Claude Haiku through OpenRouter", async () => {
     vi.stubGlobal("navigator", undefined); // The SDK refuses to start in anything that looks like a browser.
-    const ai = connect(vercel, "site-token")!;
-    const sent: { url: string; headers: Headers; body: { model: string; messages: { role: string }[]; system: { text: string }[] } }[] = [];
+    const sent: { url: string; headers: Headers; body: Record<string, unknown> & { messages: { role: string }[]; system: { text: string }[] } }[] = [];
     const answer = ask(2);
-    ai.client = ai.client.withOptions({
+    const ai = connect({ OPENROUTER_API_KEY: "sk-or-test" })!.withOptions({
       fetch: async (url, init) => {
         sent.push({ url: String(url), headers: new Headers(init?.headers as HeadersInit), body: JSON.parse(String(init?.body)) });
         const message = { id: "m", type: "message", role: "assistant", model: "x", stop_reason: "end_turn", content: [{ type: "text", text: JSON.stringify(answer) }], usage: {} };
         return new Response(JSON.stringify(message), { headers: { "content-type": "application/json" } });
       },
     });
-    const res = await post(START, deps({ ask: haiku(ai) }));
+    const res = await post(START, deps({ ask: haiku(ai), secret: pickSecret({ OPENROUTER_API_KEY: "sk-or-test" }) }));
     expect(await res.json()).toMatchObject({ messages: ["Question number 2?"], open: true });
     const [{ url, headers, body }] = sent;
-    expect(url).toBe("https://ai-gateway.vercel.sh/v1/messages");
-    expect(headers.get("authorization")).toBe("Bearer site-token");
+    expect(url).toBe("https://openrouter.ai/api/v1/messages");
+    expect(headers.get("authorization")).toBe("Bearer sk-or-test");
     expect(headers.get("x-api-key")).toBeNull();
-    expect(body.model).toBe("anthropic/claude-haiku-5.5");
+    expect(body).toMatchObject({ model: "anthropic/claude-haiku-5.5", provider: { order: ["anthropic"] }, output_config: { effort: "low", format: { type: "json_schema" } } });
     expect(body.messages.map(m => m.role)).toEqual(["user", "assistant", "user"]);
     expect(body.system[1].text).toContain("asked 1 of at most 10");
   });

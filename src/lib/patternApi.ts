@@ -27,7 +27,7 @@ export class ChatError extends Error {
 
 export type Reply = View;
 export type Send = (text: string, chat?: string) => Promise<Reply>;
-export type SendEmail = (email: string, news: boolean, chat?: string) => Promise<void>;
+export type SendEmail = (email: string, chat?: string) => Promise<void>;
 
 async function post(body: Record<string, unknown>) {
   const res = await fetch("/api/pattern", {
@@ -38,11 +38,13 @@ async function post(body: Record<string, unknown>) {
     throw new ChatError("Couldn't connect. Try again.");
   });
   const data = await res.json().catch(() => ({}));
+  // Vercel's firewall answers 429 itself, without one of our codes.
+  if (res.status === 429 && !data.error) throw new ChatError("That's a lot at once. Try again in a few minutes.");
   if (!res.ok) throw new ChatError(MESSAGES[data.error] ?? MESSAGES.no_answer, OVER.includes(data.error));
   return data;
 }
 
 export const sendToServer: Send = (text, chat) => post({ text, chat });
-export const emailFromServer: SendEmail = async (email, news, chat) => {
-  await post({ email, news, chat });
+export const emailFromServer: SendEmail = async (email, chat) => {
+  await post({ email, chat });
 };

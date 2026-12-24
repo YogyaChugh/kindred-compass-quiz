@@ -1,25 +1,4 @@
-import { pickMailer, type Mailer } from "../destinations.js";
 import type { ReadReply } from "./engine.js";
-import { callSupabase, storeOf } from "./limits.js";
-
-type Env = Record<string, string | undefined>;
-
-export interface Post {
-  mailer: Mailer;
-  /** Keeps the address of someone who ticked the box. Never what they said or their pattern. */
-  keep: ((email: string) => Promise<void>) | null;
-}
-
-/** Null until a sender is set up (docs/lead-magnet.md). The page then doesn't offer email. */
-export function pickPost(env: Env): Post | null {
-  const mailer = pickMailer(env);
-  if (!mailer) return null;
-  const store = storeOf(env);
-  return {
-    mailer,
-    keep: store && (async email => { await callSupabase(store.url, store.key, "pattern_keep_email", { p_email: email }); }),
-  };
-}
 
 export function cleanEmail(v: unknown): string | null {
   const email = typeof v === "string" ? v.trim().toLowerCase() : "";
@@ -29,12 +8,10 @@ export function cleanEmail(v: unknown): string | null {
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 /** Only the pattern the AI wrote. No quotes and nothing else from the chat. */
-export function patternEmail(read: ReadReply, siteUrl: string, keeping: boolean) {
+export function patternEmail(read: ReadReply, siteUrl: string) {
   const name = read.name.replace(/\s+/g, " ").trim();
   const parts = [`${read.mirror.trim()} ${read.insight.trim()}`, `${read.nudge.trim()} ${read.closing.trim()}`];
-  const why = `You got this because this address was typed in at the end of a Meant2Bae pattern chat. ${
-    keeping ? "You also said we can email you now and then. Reply to this to stop." : "We didn't keep your address."
-  }`;
+  const why = "You got this once because this address was typed in at the end of a Meant2Bae pattern chat.";
   return {
     subject: `Your dating pattern: ${name}`,
     text: [name, ...parts, `Talk again: ${siteUrl}`, why].join("\n\n"),

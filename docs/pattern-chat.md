@@ -7,7 +7,7 @@ It is the site's main page and opens straight into the conversation.
 ## Try it on localhost
 
 1. `npm install`
-2. Copy `.env.example` to `.env.local` and put your Anthropic API key in it.
+2. Copy `.env.example` to `.env.local` and put your OpenRouter key in it.
 3. `npm run dev`, then open http://localhost:8080
 
 The dev server only answers chat requests from the same computer.
@@ -28,20 +28,27 @@ All in `api/_lib/pattern/limits.ts` and enforced by the server.
 | Requests per chat | 16 |
 | Coming back to a chat | For 7 days |
 | Pattern emails | 2 per chat, 2 a day to one address, 6 a day from one internet address, 300 a day in all |
-| AI calls, whole site | 2,000 a day (`PATTERN_AI_CALLS_PER_DAY`) |
+| Spending, whole site | The daily limit you set on the OpenRouter key. This is the firm ceiling |
 
-The visitor limit uses a cookie, so clearing cookies gets around it. The address and whole-site
-limits are the backstop.
+There is no database, so how firm each limit is differs:
+
+- **Firm:** the OpenRouter key's daily limit, the 6 to 10 questions, and the answer length. The chat
+  travels signed, so nobody can edit it to get more questions.
+- **Holds for ordinary visitors:** 3 chats a day, kept in a signed cookie. Clearing cookies or using
+  a private window gets around it.
+- **Best effort:** requests per chat, chats per address and the email limits. They are counted in the
+  memory of whichever copy of the server answers, and are forgotten when it restarts.
+
+If someone gets past the last two, the worst they can do is use up that day's spending limit. The
+chat then says it's full for today until midnight UTC. A firewall rule (below) slows them down.
 
 ## What is kept, and where
 
 The conversation is kept only in the visitor's own browser (`localStorage`, `src/lib/savedChat.ts`),
 so they can close the page and carry on for up to 7 days. A chat that turned to someone's safety is
 forgotten straight away. The page sends the conversation with each message, signed so it can't be
-edited, and the server forgets it once it has replied. It is passed to Claude to write the reply.
-
-Supabase holds counts under random ids and one-way fingerprints, which disappear by themselves, and
-the addresses of people who ticked "Meant2Bae can email me now and then". Nothing anyone said.
+edited, and the server forgets it once it has replied. It is passed through OpenRouter to Claude to
+write the reply. There is no database.
 
 ## Saving the pattern
 
@@ -61,27 +68,20 @@ A word check on the server does this without relying on the AI.
 
 ## Going live
 
-No keys to create or copy.
+1. **OpenRouter:** add credits at https://openrouter.ai/settings/credits, then create a key with a
+   credit limit that resets daily. A whole chat is estimated at about 1 cent, so $2 a day is roughly 200 chats.
+2. **Vercel, Settings, Environment Variables:** add `OPENROUTER_API_KEY`, marked sensitive, for
+   Production and Preview. Redeploy.
+3. **Vercel, Firewall, Configure, New Rule:** if Request Path equals `/api/pattern`, then Rate Limit,
+   fixed window, 600 seconds, 60 requests, by IP. The free plan includes one such rule. A whole chat
+   is about 14 requests, and phones on one mobile network can share an address, so don't go much lower.
 
-1. In the Supabase project's SQL editor, run
-   `supabase/migrations/20261224060000_pattern_chat_limits.sql` and
-   `20261224070000_pattern_chat_emails.sql`. They add the counters for the daily limits and the
-   email list, which only the server can use. Vercel runs many copies of the server, so limits
-   counted in memory would limit nobody.
-2. In Vercel, add the Supabase integration and link that Supabase project to this one, for
-   Production and Preview. It fills in `SUPABASE_URL` and the secret key. The secret that signs
-   each chat is made from that key.
-3. In Vercel's AI Gateway, buy credits. Claude Haiku 5.5 is not on the gateway's free tier.
-4. Redeploy, so the site picks up the settings.
+The chat stays off until the key is there. If the credits run out it says it isn't connected.
+Changing the key ends chats that are under way, because the key also signs them. Set
+`PATTERN_SECRET` (32 or more random characters) to avoid that.
 
-Vercel's free Hobby plan is technically enough, but its terms allow only personal or
-non-commercial use, so a business site needs Pro.
+Vercel's free Hobby plan is technically enough, but its terms allow only personal or non-commercial
+use, so a business site needs Pro.
 
-The chat stays off until Supabase is connected. If the credits run out it says it isn't
-connected. A budget in AI Gateway is a second ceiling on the bill, on top of the daily AI call limit.
-
-Optional: `ANTHROPIC_API_KEY` uses an Anthropic account instead of the gateway, and
-`PATTERN_SECRET` (32 or more random characters) replaces the signing secret.
-
-Nothing a visitor types is stored by this site. Answers go through Vercel to the company running
-Claude to get a reply, so the privacy notice should say so before launch.
+Answers go through OpenRouter to the company running Claude to get a reply, so the privacy notice
+should say so before launch. OpenRouter doesn't keep prompts unless logging is turned on in its settings.

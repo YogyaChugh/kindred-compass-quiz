@@ -34,12 +34,10 @@ export function toMessages(chat: Chat, note?: string): AiMessage[] {
  * One turn: ask, check the reply against the rules, and give the AI one more go if it broke any.
  * If it still made up quotes or left parts out, this throws. Visitors never get a stand-in answer.
  */
-export async function nextReply(chat: Chat, ask: Ask, onCall: () => Promise<void>): Promise<AiReply> {
-  await onCall();
+export async function nextReply(chat: Chat, ask: Ask): Promise<AiReply> {
   const first = await ask(chat);
   const p1 = check(first, chat);
   if (!p1.serious.length && !p1.minor.length) return first;
-  await onCall();
   let second: AiReply;
   try {
     second = await ask(chat, [...p1.serious, ...p1.minor].join(" "));

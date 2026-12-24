@@ -1,20 +1,15 @@
-import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
-import { storeOf } from "./limits.js";
+import { createHmac, timingSafeEqual } from "node:crypto";
 
 /**
  * The chat so far travels with the visitor, signed by the server, so nothing has to be stored
  * and nobody can edit their question count or slip in made-up turns.
  */
-const devSecret = randomBytes(32).toString("hex");
-
 type Env = Record<string, string | undefined>;
 
+/** Made from the OpenRouter key, which only the server knows, so there's no second secret to set up. */
 export function pickSecret(env: Env): string | null {
   if (env.PATTERN_SECRET && env.PATTERN_SECRET.length >= 32) return env.PATTERN_SECRET;
-  // Live without one: make it from the Supabase secret key, which only the server knows.
-  const store = storeOf(env);
-  if (store) return createHmac("sha256", store.key).update("pattern-chat").digest("hex");
-  return env.VERCEL ? null : devSecret;
+  return env.OPENROUTER_API_KEY ? createHmac("sha256", env.OPENROUTER_API_KEY).update("pattern-chat").digest("hex") : null;
 }
 
 const mac = (body: string, secret: string) => createHmac("sha256", secret).update(body).digest("base64url");

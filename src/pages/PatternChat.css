@@ -66,8 +66,6 @@
 .pc-email input:focus { outline: 0; border-color: #d77c99; }
 .pc-email button { min-height: 46px; padding: 0 20px; border: 0; border-radius: 23px; background: var(--pc-crimson); color: #fff; font: inherit; font-weight: 500; cursor: pointer; }
 .pc-email button:disabled { opacity: 0.6; }
-.pc-keep label { display: flex; align-items: center; gap: 10px; min-height: 44px; }
-.pc-keep input[type="checkbox"] { width: 20px; height: 20px; accent-color: var(--pc-crimson); }
 .pc-error { margin: 0 0 12px; text-align: right; color: var(--pc-crimson); font-size: 15px; }
 .pc-box {
   display: flex;
