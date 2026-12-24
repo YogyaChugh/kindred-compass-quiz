@@ -5,6 +5,9 @@ it sees, backed by their own words. It uses the original project's rules and Cla
 The page at `/pattern` opens straight into the conversation. Other designs can use the same
 server through `src/lib/patternApi.ts`.
 
+Looks being compared: `/pattern?look=messages`, `letter`, `notes` or `big`. Once one is picked, the
+others and the `look` option go.
+
 ## Try it on localhost
 
 1. `npm install`
