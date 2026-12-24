@@ -41,15 +41,22 @@ A word check on the server does this without relying on the AI.
 
 ## Going live
 
-No keys to create. In the site's Vercel project:
+No keys to create or copy.
 
-1. Storage: add Upstash for Redis and connect it to this project, for Production and Preview.
-   Vercel runs many copies of the server, so rate limits counted in memory would limit nobody.
-   The secret that signs each chat is made from this store's token.
-2. AI Gateway: buy credits. Claude Haiku 5.5 is not on the gateway's free tier.
-3. Redeploy, so the site picks up the store.
+1. In the Supabase project's SQL editor, run
+   `supabase/migrations/20261224060000_pattern_chat_limits.sql`. It adds the counters for the
+   daily limits, which only the server can use. Vercel runs many copies of the server, so limits
+   counted in memory would limit nobody.
+2. In Vercel, add the Supabase integration and link that Supabase project to this one, for
+   Production and Preview. It fills in `SUPABASE_URL` and the secret key. The secret that signs
+   each chat is made from that key.
+3. In Vercel's AI Gateway, buy credits. Claude Haiku 5.5 is not on the gateway's free tier.
+4. Redeploy, so the site picks up the settings.
 
-The chat stays off until the store is connected. If the credits run out it says it isn't
+Vercel's free Hobby plan is technically enough, but its terms allow only personal or
+non-commercial use, so a business site needs Pro.
+
+The chat stays off until Supabase is connected. If the credits run out it says it isn't
 connected. A budget in AI Gateway is a second ceiling on the bill, on top of the daily AI call limit.
 
 Optional: `ANTHROPIC_API_KEY` uses an Anthropic account instead of the gateway, and

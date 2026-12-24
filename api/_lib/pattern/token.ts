@@ -11,9 +11,9 @@ type Env = Record<string, string | undefined>;
 
 export function pickSecret(env: Env): string | null {
   if (env.PATTERN_SECRET && env.PATTERN_SECRET.length >= 32) return env.PATTERN_SECRET;
-  // Live without one: make it from the rate limit store's token, which only the server knows.
+  // Live without one: make it from the Supabase secret key, which only the server knows.
   const store = storeOf(env);
-  if (store) return createHmac("sha256", store.token).update("pattern-chat").digest("hex");
+  if (store) return createHmac("sha256", store.key).update("pattern-chat").digest("hex");
   return env.VERCEL ? null : devSecret;
 }
 

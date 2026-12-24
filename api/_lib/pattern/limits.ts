@@ -54,23 +54,24 @@ export class MemoryCounter implements Counter {
 
 /**
  * For the live site. Vercel runs many short-lived copies of the server, so counts kept in
- * memory there would limit nobody. This keeps them in an Upstash Redis database.
+ * memory there would limit nobody. This keeps them in Supabase, behind a function that only
+ * the project's secret key can call (supabase/migrations/20261224060000_pattern_chat_limits.sql).
  */
-export class UpstashCounter implements Counter {
-  constructor(private url: string, private token: string, private f: typeof fetch = fetch) {}
+export class SupabaseCounter implements Counter {
+  constructor(private url: string, private key: string, private f: typeof fetch = fetch) {}
 
   async add(key: string, ttlSeconds: number, by = 1) {
-    const res = await this.f(`${this.url.replace(/\/+$/, "")}/multi-exec`, {
+    const headers: Record<string, string> = { apikey: this.key, "content-type": "application/json" };
+    // The older service_role key is a signed token and has to be sent this way too.
+    if (this.key.startsWith("eyJ")) headers.authorization = `Bearer ${this.key}`;
+    const res = await this.f(`${this.url.replace(/\/+$/, "")}/rest/v1/rpc/pattern_count`, {
       method: "POST",
-      headers: { authorization: `Bearer ${this.token}`, "content-type": "application/json" },
-      body: JSON.stringify([
-        ["INCRBY", key, String(by)],
-        ["EXPIRE", key, String(ttlSeconds), "NX"],
-      ]),
+      headers,
+      body: JSON.stringify({ p_key: key, p_ttl_seconds: ttlSeconds, p_by: by }),
       signal: AbortSignal.timeout(5000),
     });
     if (!res.ok) throw new Error(`rate limit store ${res.status}`);
-    const n = ((await res.json()) as { result?: unknown }[])[0]?.result;
+    const n = await res.json();
     if (typeof n !== "number") throw new Error("rate limit store gave no count");
     return n;
   }
@@ -78,16 +79,16 @@ export class UpstashCounter implements Counter {
 
 const memory = new MemoryCounter();
 
-/** Vercel's Upstash integration uses the KV names; Upstash itself uses the others. */
+/** The names Supabase's Vercel integration fills in. */
 export function storeOf(env: Env) {
-  const url = env.UPSTASH_REDIS_REST_URL || env.KV_REST_API_URL;
-  const token = env.UPSTASH_REDIS_REST_TOKEN || env.KV_REST_API_TOKEN;
-  return url && token ? { url, token } : null;
+  const url = env.SUPABASE_URL || env.NEXT_PUBLIC_SUPABASE_URL;
+  const key = env.SUPABASE_SECRET_KEY || env.SUPABASE_SERVICE_ROLE_KEY;
+  return url && key ? { url, key } : null;
 }
 
 /** Null means "live, but no shared store set up": the chat stays off rather than run unlimited. */
 export function pickCounter(env: Env): Counter | null {
   const store = storeOf(env);
-  if (store) return new UpstashCounter(store.url, store.token);
+  if (store) return new SupabaseCounter(store.url, store.key);
   return env.VERCEL ? null : memory;
 }

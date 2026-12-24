@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GET, handle, type Deps, type View } from "./pattern";
 import { NoAnswer, toMessages, type Ask } from "./_lib/pattern/turn";
 import { saidIt, stageOf, type AiReply, type Chat } from "./_lib/pattern/engine";
-import { CAPS, MemoryCounter, pickCounter, UpstashCounter } from "./_lib/pattern/limits";
+import { CAPS, MemoryCounter, pickCounter, SupabaseCounter } from "./_lib/pattern/limits";
 import { connect, haiku } from "./_lib/pattern/ai";
 import { pickSecret } from "./_lib/pattern/token";
 import { SYSTEM_PROMPT } from "./_lib/pattern/rules";
@@ -15,6 +15,8 @@ let calls: number;
 beforeEach(() => {
   counter = new MemoryCounter();
   calls = 0;
+  // jsdom has no AbortSignal.timeout.
+  vi.stubGlobal("AbortSignal", { timeout: () => undefined });
   vi.spyOn(console, "error").mockImplementation(() => undefined);
 });
 afterEach(() => {
@@ -186,14 +188,30 @@ describe("rate limits", () => {
   it("stays off when live without a shared counter or a secret", async () => {
     expect(pickCounter({ VERCEL: "1" })).toBeNull();
     expect(pickSecret({ VERCEL: "1" })).toBeNull();
-    expect(pickCounter({ VERCEL: "1", UPSTASH_REDIS_REST_URL: "https://x", UPSTASH_REDIS_REST_TOKEN: "t" })).toBeInstanceOf(UpstashCounter);
+    expect(pickCounter({ VERCEL: "1", SUPABASE_URL: "https://x", SUPABASE_SECRET_KEY: "t" })).toBeInstanceOf(SupabaseCounter);
     expect((await post(START, deps({ counter: null }))).status).toBe(503);
     expect((await post(START, deps({ ask: null }))).status).toBe(503);
   });
 
+  it("counts through the one function the secret key can call", async () => {
+    const sent: { url: string; headers: Headers; body: unknown }[] = [];
+    const f = (async (url, init) => {
+      sent.push({ url: String(url), headers: new Headers(init?.headers), body: JSON.parse(String(init?.body)) });
+      return new Response("4");
+    }) as typeof fetch;
+    expect(await new SupabaseCounter("https://x.supabase.co/", "sb_secret_a", f).add("k", 60)).toBe(4);
+    await new SupabaseCounter("https://x.supabase.co", "eyJold", f).add("k", 60, -1);
+    expect(sent[0].url).toBe("https://x.supabase.co/rest/v1/rpc/pattern_count");
+    expect(sent[0].body).toEqual({ p_key: "k", p_ttl_seconds: 60, p_by: 1 });
+    expect([sent[0].headers.get("apikey"), sent[0].headers.get("authorization")]).toEqual(["sb_secret_a", null]);
+    expect(sent[1].headers.get("authorization")).toBe("Bearer eyJold");
+  });
+
   it("refuses rather than runs unlimited when the shared counter is down", async () => {
-    const down = new UpstashCounter("https://x", "t", (async () => new Response("", { status: 500 })) as typeof fetch);
+    const asked = vi.fn(async () => new Response("", { status: 500 }));
+    const down = new SupabaseCounter("https://x", "t", asked as typeof fetch);
     expect((await post(START, deps({ counter: down }))).status).toBe(502);
+    expect(asked).toHaveBeenCalled();
     expect(calls).toBe(0);
   });
 });
@@ -237,10 +255,10 @@ describe("what the AI is told", () => {
   });
 
   it("runs on Vercel without a key, through its AI Gateway", async () => {
-    const vercel = { VERCEL: "1", KV_REST_API_URL: "https://x", KV_REST_API_TOKEN: "t" };
+    const vercel = { VERCEL: "1", SUPABASE_URL: "https://x", SUPABASE_SECRET_KEY: "t" };
     expect(connect(vercel, null)).toBeNull();
     expect(connect({}, "token")).toBeNull();
-    expect(pickCounter(vercel)).toBeInstanceOf(UpstashCounter);
+    expect(pickCounter(vercel)).toBeInstanceOf(SupabaseCounter);
     expect(pickSecret(vercel)).toHaveLength(64);
 
     vi.stubGlobal("navigator", undefined); // The SDK refuses to start in anything that looks like a browser.
