@@ -67,7 +67,7 @@ const quoted = (e: { quote: string }) => `“${e.quote.trim().replace(/[.,!?]+$/
 
 const readMessages = (r: ReadReply) => [
   `${r.mirror.trim()} ${r.insight.trim()}`,
-  `What gave it away was when you said ${r.evidence.slice(0, 2).map(quoted).join(" and ")}.`,
+  `What made me think that was when you said ${r.evidence.slice(0, 2).map(quoted).join(" and ")}.`,
   `${r.nudge.trim()} ${r.closing.trim()}`,
   "Does that sound like you?",
 ];

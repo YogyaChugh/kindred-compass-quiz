@@ -83,7 +83,7 @@ describe("caps", () => {
     const { view, questions } = await play();
     expect(questions).toBe(6);
     expect(view).toMatchObject({ open: true, name: "Goes flat once it's certain" });
-    expect(view!.messages[1]).toBe("What gave it away was when you said “I just went flat” and “she got keen”.");
+    expect(view!.messages[1]).toBe("What made me think that was when you said “I just went flat” and “she got keen”.");
   });
 
   it("stops at ten even when it only heard about one person", async () => {
@@ -286,6 +286,12 @@ describe("what the AI is told", () => {
     expect(SYSTEM_PROMPT).toContain("Once interest feels certain, attraction drops for you");
     expect(SYSTEM_PROMPT).not.toContain("Pattern Checker Sequence v2");
     expect(SYSTEM_PROMPT).not.toContain("[ANALYSIS]");
+  });
+
+  it("words the pattern as a maybe and only reads the person in the chat", () => {
+    expect(SYSTEM_PROMPT).toContain("Your read is a maybe, never a diagnosis.");
+    expect(SYSTEM_PROMPT).toContain("You only read the person you're talking to.");
+    expect(SYSTEM_PROMPT).not.toContain("pretty clear");
   });
 
   it("puts the caps last, as a system message, and never the visitor's words there", () => {

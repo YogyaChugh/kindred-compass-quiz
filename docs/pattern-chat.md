@@ -50,6 +50,14 @@ forgotten straight away. The page sends the conversation with each message, sign
 edited, and the server forgets it once it has replied. It is passed through OpenRouter to Claude to
 write the reply. There is no database.
 
+## Two rules from the team (23 December)
+
+- **Always a maybe.** The pattern and the reason behind it are worded as a guess, never as a diagnosis.
+- **Only the person in the chat.** It won't analyse, judge or explain an ex or anyone else. It can
+  still ask what the other person did, because that shows what the visitor was reacting to.
+
+Both are instructions to the AI in `api/_lib/pattern/rules.ts`. The server doesn't check for them.
+
 ## Saving the pattern
 
 Once someone has their pattern they can save it as a text file, or have it emailed. Neither is
