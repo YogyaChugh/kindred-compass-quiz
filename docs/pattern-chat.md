@@ -1,0 +1,95 @@
+# Pattern chat
+
+A chat about someone's own dating life. After 6 to 10 of its questions it tells them the pattern
+it sees, backed by their own words. It uses the original project's rules and Claude Haiku 5.5.
+It is the site's main page and opens straight into the conversation.
+
+## Try it on localhost
+
+1. `npm install`
+2. Copy `.env.example` to `.env.local` and put your OpenRouter key in it.
+3. `npm run dev`, then open http://localhost:8080
+
+The dev server only answers chat requests from the same computer.
+
+## Caps
+
+All in `api/_lib/pattern/limits.ts` and enforced by the server.
+
+| Cap | Value |
+| --- | --- |
+| Questions before a read | 6 at least, 10 at most, counting the opener. Visitors never see the count |
+| Different people they dated | 2 before question 10. At 10 the read is given anyway and the AI is told to call it an early read |
+| Quotes behind a read | At least 2, checked word for word against their answers |
+| After the read | They can send 4 more messages, and the read can be corrected once |
+| Answer length | 500 characters |
+| Chats per visitor | 3 a day (`PATTERN_CHATS_PER_DAY`) |
+| Chats per internet address | 20 a day (`PATTERN_CHATS_PER_ADDRESS`), since phones on one network can share one |
+| Requests per chat | 16 |
+| Coming back to a chat | For 7 days |
+| Pattern emails | 2 per chat, 2 a day to one address, 6 a day from one internet address, 300 a day in all |
+| Spending, whole site | The daily limit you set on the OpenRouter key. This is the firm ceiling |
+
+There is no database, so how firm each limit is differs:
+
+- **Firm:** the OpenRouter key's daily limit, the 6 to 10 questions, and the answer length. The chat
+  travels signed, so nobody can edit it to get more questions.
+- **Holds for ordinary visitors:** 3 chats a day, kept in a signed cookie. Clearing cookies or using
+  a private window gets around it.
+- **Best effort:** requests per chat, chats per address and the email limits. They are counted in the
+  memory of whichever copy of the server answers, and are forgotten when it restarts.
+
+If someone gets past the last two, the worst they can do is use up that day's spending limit. The
+chat then says it's full for today until midnight UTC. A firewall rule (below) slows them down.
+
+## What is kept, and where
+
+The conversation is kept only in the visitor's own browser (`localStorage`, `src/lib/savedChat.ts`),
+so they can close the page and carry on for up to 7 days. A chat that turned to someone's safety is
+forgotten straight away. The page sends the conversation with each message, signed so it can't be
+edited, and the server forgets it once it has replied. It is passed through OpenRouter to Claude to
+write the reply. There is no database.
+
+## Two rules from the team (23 December)
+
+- **Always a maybe.** The pattern and the reason behind it are worded as a guess, never as a diagnosis.
+- **Only the person in the chat.** It won't analyse, judge or explain an ex or anyone else. It can
+  still ask what the other person did, because that shows what the visitor was reacting to.
+
+Both are instructions to the AI in `api/_lib/pattern/rules.ts`. The server doesn't check for them.
+
+## Saving the pattern
+
+Once someone has their pattern they can save it as a text file, or have it emailed. Neither is
+needed to see it. "Email it to me" appears only when a sender is set up in Vercel:
+`MAIL_PROVIDER=gmail` with `GMAIL_EMAIL` and `GMAIL_APP_PASSWORD`, or `MAIL_PROVIDER=resend` with
+`RESEND_API_KEY` and `MAIL_FROM`. The sender's own Sent folder or log will hold the emails, which
+contain the pattern but no quotes from the chat.
+
+## No made-up answers
+
+If the AI breaks a rule it gets one more try. If it still can't back its read with real quotes,
+or the AI can't be reached, the page says so. There is no canned result to fall back on.
+
+If someone mentions suicide or self-harm the pattern check stops and they are pointed to help.
+A word check on the server does this without relying on the AI.
+
+## Going live
+
+1. **OpenRouter:** add credits at https://openrouter.ai/settings/credits, then create a key with a
+   credit limit that resets daily. A whole chat is estimated at about 1 cent, so $2 a day is roughly 200 chats.
+2. **Vercel, Settings, Environment Variables:** add `OPENROUTER_API_KEY`, marked sensitive, for
+   Production and Preview. Redeploy.
+3. **Vercel, Firewall, Configure, New Rule:** if Request Path equals `/api/pattern`, then Rate Limit,
+   fixed window, 600 seconds, 60 requests, by IP. The free plan includes one such rule. A whole chat
+   is about 14 requests, and phones on one mobile network can share an address, so don't go much lower.
+
+The chat stays off until the key is there. If the credits run out it says it isn't connected.
+Changing the key ends chats that are under way, because the key also signs them. Set
+`PATTERN_SECRET` (32 or more random characters) to avoid that.
+
+Vercel's free Hobby plan is technically enough, but its terms allow only personal or non-commercial
+use, so a business site needs Pro.
+
+Answers go through OpenRouter to the company running Claude to get a reply, so the privacy notice
+should say so before launch. OpenRouter doesn't keep prompts unless logging is turned on in its settings.

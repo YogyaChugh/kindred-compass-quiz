@@ -1,0 +1,2 @@
+# Tests in api/ would otherwise be put online as functions.
+api/*.test.ts
