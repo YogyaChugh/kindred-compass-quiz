@@ -5,6 +5,7 @@ import { NoAnswer, toMessages, type Ask } from "./_lib/pattern/turn";
 import { mayOffer, saidIt, stageOf, type AiReply, type Chat } from "./_lib/pattern/engine";
 import { CAPS, MemoryCounter } from "./_lib/pattern/limits";
 import { connect, haiku } from "./_lib/pattern/ai";
+import { OPENER_OPTIONS } from "./_lib/pattern/opener";
 import type { Mailer } from "./_lib/destinations";
 import { cleanEmail, patternEmail } from "./_lib/pattern/email";
 import { pickSecret } from "./_lib/pattern/token";
@@ -169,6 +170,24 @@ describe("options", () => {
     expect(mayOffer(chatOf(["I don't know why but she just left me"]))).toBe(false);
     expect(mayOffer(chatOf(["single"]))).toBe(false);
     expect(mayOffer(chatOf(["single"], ["fizzled"]))).toBe(true);
+  });
+
+  it("shows topics at the start, which don't count as short or use up the couple", () => {
+    const opening = OPENER_OPTIONS[1];
+    expect(mayOffer(chatOf([opening, OPENER_OPTIONS]))).toBe(false);
+    expect(mayOffer(chatOf([opening, OPENER_OPTIONS], ["fizzled"]))).toBe(false);
+    expect(mayOffer(chatOf(["single", OPENER_OPTIONS], ["fizzled"]))).toBe(true);
+    expect(mayOffer(chatOf([opening, OPENER_OPTIONS], ["idk"], ["me", ["me", "them"]], ["idk"]))).toBe(true);
+  });
+
+  it("tells the AI to ask for the story after a tap, and never quotes the tap", async () => {
+    const seen: string[] = [];
+    const d = deps({ ask: async chat => { seen.push(toMessages(chat).pop()!.content); return ask(chat.turns.length + 1); } });
+    await post({ text: OPENER_OPTIONS[1] }, d);
+    await post({ text: "Something just ended and I miss him" }, d);
+    expect(seen.map(s => s.includes("They tapped a ready-made reply"))).toEqual([true, false]);
+    expect(saidIt("something just ended", chatOf([OPENER_OPTIONS[1], OPENER_OPTIONS]))).toBe(false);
+    expect(saidIt("something just ended", chatOf(["Something just ended and I miss him", OPENER_OPTIONS]))).toBe(true);
   });
 
   it("never allows them twice in a row, more than twice a chat, or after the read", () => {

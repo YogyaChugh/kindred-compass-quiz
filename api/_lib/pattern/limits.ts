@@ -5,7 +5,7 @@ export const CAPS = {
   minPeople: 2,
   minEvidence: 2,
   maxAnswerChars: 500,
-  /** Questions in one chat that can come with replies to tap. The rest they answer in their own words. */
+  /** Questions after the opener that can come with replies to tap. The rest they answer in their own words. */
   maxOptionQuestions: 2,
   /** An answer this short counts as a short one. Two typed in a row, or one "I don't know", and options may appear. */
   shortAnswerWords: 3,

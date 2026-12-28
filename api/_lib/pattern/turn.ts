@@ -1,6 +1,6 @@
 import { CAPS } from "./limits.js";
 import { check, directive, mayOffer, trimRead, type AiReply, type Chat, type ReadReply } from "./engine.js";
-import { OPENER } from "./opener.js";
+import { OPENER, OPENER_OPTIONS } from "./opener.js";
 
 /** One turn of the chat, whichever way the AI is reached. Nothing here needs a server. */
 
@@ -79,7 +79,7 @@ const readMessages = (r: ReadReply) => [
 export const newChat = (id: string, startedAt: number): Chat => ({
   id,
   startedAt,
-  turns: [{ question: OPENER.join(" "), options: [], followUp: false }],
+  turns: [{ question: OPENER.join(" "), options: OPENER_OPTIONS, followUp: false }],
   people: 0,
   phase: "asking",
   after: [],

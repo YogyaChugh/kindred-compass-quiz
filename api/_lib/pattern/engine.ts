@@ -72,23 +72,26 @@ export function stageOf(chat: Chat): Stage {
 
 const LOST = /^(um+ |uh+ |well |honestly |hmm+ )*(i )?(really |honestly |just )?(idk|dunno|don't (really )?(know|remember)|can't (really )?(say|think|remember|explain)|not (really |too )?sure|no (idea|clue)|hard to say|no comment|pass|skip)\b/;
 
+const tapped = (t?: Turn) => t?.answer !== undefined && t.options.includes(t.answer);
+
 /** They typed that they don't know, or next to nothing. */
 const isLost = (t?: Turn) => {
   const a = words(t?.answer ?? "");
   return (LOST.test(a) && a.split(" ").length <= 5) || (t?.answer !== undefined && !a);
 };
 /** A tapped reply doesn't count: it was short because we wrote it. */
-const isShort = (t?: Turn) => t?.answer !== undefined && !t.options.length && words(t.answer).split(" ").length <= CAPS.shortAnswerWords;
+const isShort = (t?: Turn) => t?.answer !== undefined && !tapped(t) && words(t.answer).split(" ").length <= CAPS.shortAnswerWords;
 
 /**
  * Options are for someone who is stuck, not for every question: people pick the nearest one
  * instead of saying it their own way. Never twice in a row, and only a couple of times a chat.
+ * The opener has its own (OPENER_OPTIONS), which everyone sees, so those don't use up the couple.
  */
 export function mayOffer(chat: Chat): boolean {
   if (chat.phase === "after") return false;
   const last = chat.turns[chat.turns.length - 1];
   if (!last || last.options.length) return false;
-  if (chat.turns.filter(t => t.options.length).length >= CAPS.maxOptionQuestions) return false;
+  if (chat.turns.slice(1).filter(t => t.options.length).length >= CAPS.maxOptionQuestions) return false;
   return isLost(last) || (isShort(last) && isShort(chat.turns[chat.turns.length - 2]));
 }
 
@@ -112,6 +115,7 @@ export function directive(chat: Chat): string {
   const lines = [`You have asked ${asked} of at most ${CAPS.maxQuestions} questions. They never see this count, so never mention it.`];
   if (chat.people < CAPS.minPeople && asked >= 2) lines.push("You have not heard about two different people yet. Work towards a second one.");
   if (chat.turns[asked - 1]?.followUp) lines.push("Your last question was already a follow-up, so move to another topic now.");
+  if (tapped(chat.turns[asked - 1])) lines.push("They tapped a ready-made reply, so all you have is the topic. Ask what actually happened, so they tell it themselves.");
   lines.push(
     mayOffer(chat)
       ? "They seem stuck, so you may give 2 to 4 options with this question. Leave them out if an easier question would do."
@@ -128,11 +132,11 @@ export function directive(chat: Chat): string {
 const words = (s: string) =>
   s.toLowerCase().replace(/[‘’]/g, "'").replace(/[^\p{L}\p{N}']+/gu, " ").trim();
 
-/** True only if they really said it. */
+/** True only if they really said it. A reply they tapped is our wording, not theirs. */
 export function saidIt(quote: string, chat: Chat): boolean {
   const q = words(quote);
   if (q.length < 3) return false;
-  return [...chat.turns.map(t => t.answer ?? ""), ...chat.after.map(a => a.you)].some(a => ` ${words(a)} `.includes(` ${q} `));
+  return [...chat.turns.map(t => (tapped(t) ? "" : t.answer ?? "")), ...chat.after.map(a => a.you)].some(a => ` ${words(a)} `.includes(` ${q} `));
 }
 
 const BANNED = /\b(journey|you deserve|that's valid|leagues?|anxious attachment|avoidant|attachment style|trauma|narcissis\w*)\b/i;
@@ -161,7 +165,7 @@ export function check(ai: AiReply, chat: Chat): Problems {
     const body = [r.name, r.mirror, r.insight, r.nudge, r.closing];
     if (body.some(s => !s.trim())) serious.push("Fill in every part of the read.");
     const made = r.evidence.filter(e => !saidIt(e.quote, chat));
-    if (made.length) minor.push(`These quotes are not in their answers, copy their exact words: ${made.map(e => `"${e.quote}"`).join(", ")}`);
+    if (made.length) minor.push(`These quotes are not something they typed, copy their exact words: ${made.map(e => `"${e.quote}"`).join(", ")}`);
     if (r.evidence.length - made.length < CAPS.minEvidence) serious.push(`Give at least ${CAPS.minEvidence} quotes copied word for word from their answers.`);
     if (BANNED.test(body.join(" "))) serious.push("Don't use words your rules ban, or clinical terms.");
   }

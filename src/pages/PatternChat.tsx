@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
-import { OPENER } from "../../api/_lib/pattern/opener";
+import { OPENER, OPENER_OPTIONS } from "../../api/_lib/pattern/opener";
 import { ChatError, emailFromServer, sendToServer, type Reply, type Send, type SendEmail } from "@/lib/patternApi";
 import { loadChat, patternText, saveChat, type Line, type Saved } from "@/lib/savedChat";
 import "./PatternChat.css";
@@ -81,6 +81,7 @@ const PatternChat = ({ send = sendToServer, email = emailFromServer, save = down
   const box = useRef<HTMLTextAreaElement>(null);
   const [over, setOver] = useState(false);
   const open = !over && (last?.open ?? true);
+  const options = last ? last.options : OPENER_OPTIONS;
   const pattern = patternText(lines);
 
   useEffect(() => {
@@ -153,9 +154,9 @@ const PatternChat = ({ send = sendToServer, email = emailFromServer, save = down
               <i /><i /><i />
             </div>
           )}
-          {!busy && open && !!last?.options.length && (
+          {!busy && open && !!options.length && (
             <div className="pc-taps">
-              {last.options.map(o => (
+              {options.map(o => (
                 <button key={o} type="button" onClick={() => say(o)}>{o}</button>
               ))}
             </div>

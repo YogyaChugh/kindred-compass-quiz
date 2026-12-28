@@ -1,0 +1,23 @@
+import { describe, it, expect, beforeEach, vi } from "vitest";
+import { render, screen, fireEvent, cleanup } from "@testing-library/react";
+import PatternChat from "./PatternChat";
+import { OPENER_OPTIONS } from "../../api/_lib/pattern/opener";
+
+Element.prototype.scrollIntoView = () => {};
+
+beforeEach(() => {
+  cleanup();
+  localStorage.clear();
+});
+
+describe("the opening topics", () => {
+  it("shows them at the start, sends the one tapped, then leaves an open question", async () => {
+    const send = vi.fn().mockResolvedValue({ messages: ["What happened?"], options: [], open: true, chat: "t" });
+    render(<PatternChat send={send} />);
+    for (const o of OPENER_OPTIONS) expect(screen.getByRole("button", { name: o })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: OPENER_OPTIONS[1] }));
+    expect(await screen.findByText("What happened?")).toBeInTheDocument();
+    expect(send).toHaveBeenCalledWith(OPENER_OPTIONS[1], undefined);
+    for (const o of OPENER_OPTIONS) expect(screen.queryByRole("button", { name: o })).toBeNull();
+  });
+});
