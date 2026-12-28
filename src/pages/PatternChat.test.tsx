@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { render, screen, fireEvent, cleanup } from "@testing-library/react";
 import PatternChat from "./PatternChat";
+import { saveChat } from "@/lib/savedChat";
 import { OPENER_OPTIONS } from "../../api/_lib/pattern/opener";
 
 Element.prototype.scrollIntoView = () => {};
@@ -29,4 +30,11 @@ it("offers a new chat when there wasn't enough for a pattern", async () => {
   fireEvent.click(await screen.findByRole("button", { name: "New chat" }));
   expect(screen.getByRole("button", { name: OPENER_OPTIONS[0] })).toBeInTheDocument();
   expect(screen.queryByText("Not enough to go on yet.")).toBeNull();
+});
+
+it("doesn't bring back options from a chat saved earlier", () => {
+  saveChat({ lines: [{ from: "them", text: "Who went quiet first?" }], last: { messages: [], options: ["me", "them"], open: true, chat: "t" } });
+  render(<PatternChat send={vi.fn()} />);
+  expect(screen.getByText("Who went quiet first?")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "them" })).toBeNull();
 });

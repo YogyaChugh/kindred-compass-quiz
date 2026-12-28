@@ -81,7 +81,8 @@ const PatternChat = ({ send = sendToServer, email = emailFromServer, save = down
   const box = useRef<HTMLTextAreaElement>(null);
   const [over, setOver] = useState(false);
   const open = !over && (last?.open ?? true);
-  const options = last ? last.options : OPENER_OPTIONS;
+  // Topics at the start, and yes or no under the pattern. A chat saved before that rule can still hold others.
+  const options = !last ? OPENER_OPTIONS : last.name ? last.options : [];
   const pattern = patternText(lines);
 
   useEffect(() => {
