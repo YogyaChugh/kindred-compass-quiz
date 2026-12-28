@@ -15,6 +15,14 @@ export const CAPS = {
   maxAfter: 4,
   /** Requests one chat can make: 10 answers, 4 messages after the read, and a couple of retries on a bad connection. */
   maxTurnsPerChat: 16,
+  /** The longest one reply may take, second try included. The page gives up a little later. */
+  replyMs: 32_000,
+  /** After this long, one attempt is given up and started again: most replies take 2 to 7 seconds. */
+  attemptMs: 10_000,
+  /** Writing the pattern takes longer than asking a question. */
+  readAttemptMs: 15_000,
+  /** With less than this left there is no point in starting another. */
+  minAttemptMs: 3_000,
   /** How long someone can come back to a chat. The browser forgets it after this too. */
   chatDays: 7,
   maxBodyBytes: 60_000,

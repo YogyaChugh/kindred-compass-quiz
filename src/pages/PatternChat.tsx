@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { OPENER, OPENER_OPTIONS } from "../../api/_lib/pattern/opener";
 import { ChatError, emailFromServer, sendToServer, type Reply, type Send, type SendEmail } from "@/lib/patternApi";
-import { loadChat, patternText, saveChat, type Line, type Saved } from "@/lib/savedChat";
+import { loadChat, loadDraft, patternText, saveChat, saveDraft, type Line, type Saved } from "@/lib/savedChat";
 import "./PatternChat.css";
 
 /** The pattern chat. It opens straight into the conversation, or back where they left it. */
@@ -13,6 +13,8 @@ interface Props {
 }
 
 const wait = (ms: number) => new Promise(r => setTimeout(r, ms));
+/** Most replies take 2 to 7 seconds. After this long we say it is still coming. */
+const SLOW_MS = 8000;
 const START: Line[] = OPENER.map(text => ({ from: "them", text }));
 
 function download(text: string) {
@@ -74,8 +76,9 @@ const PatternChat = ({ send = sendToServer, email = emailFromServer, save = down
   const [saved] = useState(loadChat);
   const [lines, setLines] = useState<Line[]>(saved?.lines ?? START);
   const [last, setLast] = useState<Reply | null>(saved?.last ?? null);
-  const [text, setText] = useState("");
+  const [text, setText] = useState(loadDraft);
   const [busy, setBusy] = useState(false);
+  const [slow, setSlow] = useState(false);
   const [error, setError] = useState("");
   const end = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLTextAreaElement>(null);
@@ -87,7 +90,7 @@ const PatternChat = ({ send = sendToServer, email = emailFromServer, save = down
 
   useEffect(() => {
     end.current?.scrollIntoView?.({ block: "end" });
-  }, [lines, busy, error]);
+  }, [lines, busy, error, slow]);
 
   const say = async (raw: string) => {
     const said = raw.trim();
@@ -98,8 +101,16 @@ const PatternChat = ({ send = sendToServer, email = emailFromServer, save = down
     setText("");
     const mine: Line[] = [...before, { from: "you", text: said }];
     setLines(mine);
+    saveDraft(raw);
+    const late = setTimeout(() => setSlow(true), SLOW_MS);
+    const answered = () => {
+      clearTimeout(late);
+      setSlow(false);
+    };
     try {
       const reply = await send(said, last?.chat);
+      answered();
+      saveDraft("");
       const theirs = reply.messages.map((message, i): Line => ({ from: "them", text: message, name: i ? undefined : reply.name }));
       // Kept before it's shown, so closing the page halfway loses nothing. A chat that turned to someone's safety is forgotten.
       saveChat(reply.support ? null : { lines: [...mine, ...theirs], last: reply });
@@ -110,9 +121,12 @@ const PatternChat = ({ send = sendToServer, email = emailFromServer, save = down
       }
       setLast(reply);
     } catch (e) {
+      answered();
+      saveDraft("");
       setLines(before);
       if (e instanceof ChatError && e.over) setOver(true);
-      else setText(raw);
+      // Back in the box, ahead of anything they typed while waiting.
+      else setText(typed => (typed.trim() ? `${raw} ${typed}` : raw));
       setError(e instanceof Error ? e.message : "That didn't go through. Send it again.");
     } finally {
       setBusy(false);
@@ -155,6 +169,7 @@ const PatternChat = ({ send = sendToServer, email = emailFromServer, save = down
               <i /><i /><i />
             </div>
           )}
+          {slow && <p className="pc-slow" role="status">Still thinking. This one is taking longer than usual.</p>}
           {!busy && open && !!options.length && (
             <div className="pc-taps">
               {options.map(o => (

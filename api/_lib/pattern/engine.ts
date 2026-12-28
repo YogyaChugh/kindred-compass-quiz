@@ -25,24 +25,30 @@ const Talk = z.object({ kind: z.literal("talk"), text: z.string() });
 /** The honest ending when they told us too little to see anything. */
 const Unclear = z.object({ kind: z.literal("unclear"), text: z.string() });
 const Support = z.object({ kind: z.literal("support"), text: z.string() });
+/** They insulted the chat itself: one calm warning, then a polite end. */
+const Boundary = z.object({ kind: z.literal("boundary"), text: z.string() });
 
-const reply = <T extends z.ZodType>(r: T) => z.object({ people: z.array(Person), reply: r });
+/** Who their latest message insults, decided before the reply is written. */
+const InsultTo = z.enum(["nobody", "someone_in_their_story", "you"]);
+
+const reply = <T extends z.ZodType>(r: T) => z.object({ people: z.array(Person), insult_to: InsultTo, reply: r });
 
 /** What the AI may answer with. It can't send a read while the caps say it's too early. */
 export const SCHEMAS = {
-  ask: reply(z.union([Question, Support])),
-  askOrRead: reply(z.union([Question, Read, Support])),
-  read: reply(z.union([Read, Support])),
-  unclear: reply(z.union([Unclear, Support])),
-  talkOrRead: reply(z.union([Talk, Read, Support])),
-  talk: reply(z.union([Talk, Support])),
+  ask: reply(z.union([Question, Boundary, Support])),
+  askOrRead: reply(z.union([Question, Read, Boundary, Support])),
+  read: reply(z.union([Read, Boundary, Support])),
+  unclear: reply(z.union([Unclear, Boundary, Support])),
+  talkOrRead: reply(z.union([Talk, Read, Boundary, Support])),
+  talk: reply(z.union([Talk, Boundary, Support])),
 };
 export type Stage = keyof typeof SCHEMAS;
 
 export type ReadReply = z.infer<typeof Read>;
 export interface AiReply {
   people: z.infer<typeof Person>[];
-  reply: z.infer<typeof Question> | ReadReply | z.infer<typeof Talk> | z.infer<typeof Unclear> | z.infer<typeof Support>;
+  insult_to: z.infer<typeof InsultTo>;
+  reply: z.infer<typeof Question> | ReadReply | z.infer<typeof Talk> | z.infer<typeof Unclear> | z.infer<typeof Boundary> | z.infer<typeof Support>;
 }
 
 export interface Turn {
@@ -50,6 +56,8 @@ export interface Turn {
   options: string[];
   followUp: boolean;
   answer?: string;
+  /** The answer was an insult aimed at the chat, so it tells us nothing about them. */
+  insult?: true;
 }
 
 export interface Chat {
@@ -64,6 +72,10 @@ export interface Chat {
   sent?: string;
   after: { you: string; reply?: string }[];
   revisions: number;
+  /** They have been asked once to stop insulting the chat. */
+  warned?: true;
+  /** Ended because they went on after that. */
+  ended?: true;
 }
 
 export function stageOf(chat: Chat): Stage {
@@ -93,7 +105,7 @@ export const isLost = (t?: Turn) => {
   return !a || (LOST.test(a) && a.replace(LOST, "").replace(FILLER, " ").trim().split(" ").length <= 1);
 };
 /** What this answer tells us, in words. Our own wording and "idk" count for nothing. */
-const told = (t?: Turn) => (t?.answer === undefined || tapped(t) || isLost(t) ? 0 : countWords(t.answer));
+const told = (t?: Turn) => (t?.answer === undefined || t.insult || tapped(t) || isLost(t) ? 0 : countWords(t.answer));
 const isShort = (t?: Turn) => t?.answer !== undefined && !tapped(t) && told(t) < CAPS.storyWords;
 const wordsTold = (chat: Chat) => chat.turns.reduce((n, t) => n + told(t), 0);
 
@@ -109,7 +121,11 @@ const stuckFor = (chat: Chat) => {
 };
 
 /** Told to the AI after the latest answer. */
-export function directive(chat: Chat): string {
+export const directive = (chat: Chat) => (chat.warned ? `${turnNote(chat)} ${WARNED}` : turnNote(chat));
+
+const WARNED = "You have already asked them once to stop insulting you. If their latest message insults you again, use boundary to end the chat.";
+
+function turnNote(chat: Chat): string {
   const asked = chat.turns.length;
   const stage = stageOf(chat);
   if (chat.phase === "after") {
@@ -193,12 +209,15 @@ export function check(ai: AiReply, chat: Chat): Problems {
   const serious: string[] = [];
   const minor: string[] = [];
   const r = ai.reply;
+  if ((r.kind === "boundary") !== (ai.insult_to === "you") && r.kind !== "support") minor.push("Use boundary when insult_to is you, and only then.");
+  if (r.kind === "boundary") {
+    if (!r.text.trim() || r.text.length > 400) serious.push("Say it in one to three short sentences.");
+    if (chat.warned && /[?？]/.test(r.text)) minor.push("The chat ends here, so don't ask anything.");
+  }
   if (r.kind === "question") {
     if (!r.text.trim()) serious.push("The question was empty.");
     if (r.text.length > 400) serious.push("The question was far too long.");
-    if ((r.text.match(/\?/g) ?? []).length > 1) minor.push("Ask one question, not two.");
     if (EITHER_OR.test(r.text)) minor.push("Don't offer answers to choose from in the question. Ask it open.");
-    if (r.follow_up && chat.turns[chat.turns.length - 1]?.followUp) minor.push("Don't follow up twice in a row. Move to another topic.");
     if (chat.turns.some(t => words(t.question) === words(r.text))) serious.push("You already asked that. Ask something new.");
     if (BANNED.test(r.text)) minor.push("Don't use words your rules ban, or clinical terms.");
   }
@@ -206,8 +225,9 @@ export function check(ai: AiReply, chat: Chat): Problems {
     const body = [r.name, r.mirror, r.insight, r.nudge, r.closing];
     if (body.some(s => !s.trim())) serious.push("Fill in every part of the read.");
     const made = r.evidence.filter(e => !saidIt(e.quote, chat));
-    if (made.length) minor.push(`These quotes are not something they typed, copy their exact words: ${made.map(e => `"${e.quote}"`).join(", ")}`);
-    if (r.evidence.length - made.length < CAPS.minEvidence) serious.push(`Give at least ${CAPS.minEvidence} quotes copied word for word from their answers.`);
+    // Enough real ones left: the made-up ones are dropped (see trimRead), which is quicker than asking again.
+    if (r.evidence.length - made.length < CAPS.minEvidence)
+      serious.push(`Give at least ${CAPS.minEvidence} quotes copied word for word from their answers.${made.length ? ` They never typed: ${made.map(e => `"${e.quote}"`).join(", ")}` : ""}`);
     if (BANNED.test(body.join(" "))) serious.push("Don't use words your rules ban, or clinical terms.");
     if (TAKES_SIDES.test(straight(body.join(" ")))) minor.push(NO_SIDES);
     if (r.lines && !/^en/i.test(r.lines.language.trim()) && linesOf(r) === ENGLISH) minor.push("Write all of lines in their language, with {1} and {2} once each in because.");
@@ -225,6 +245,13 @@ export function check(ai: AiReply, chat: Chat): Problems {
   if (r.kind === "support" && !r.text.trim()) serious.push("Write something caring.");
   return { serious, minor };
 }
+
+/** One question at a time: the first one stays. Cutting the second takes no time, asking the AI again takes seconds. */
+export const oneQuestion = (text: string) => {
+  const end = text.search(/[?？]/) + 1;
+  // A tiny first one ("Really?") only leads into the real question.
+  return end && /[?？]/.test(text.slice(end)) && words(text.slice(0, end)).split(" ").length > 3 ? text.slice(0, end) : text;
+};
 
 /** Only quotes they really said survive, whatever the AI sent. Ones that pass a verdict on someone go last, or out if there are enough without them. */
 export const trimRead = (read: ReadReply, chat: Chat): ReadReply => {

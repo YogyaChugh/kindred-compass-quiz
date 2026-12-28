@@ -41,6 +41,25 @@ export function saveChat(chat: Saved | null) {
   }
 }
 
+const DRAFT = "pattern-chat-draft";
+
+/** The message being sent, so reloading a slow page doesn't lose it. Gone when it's answered or the tab is closed. */
+export const loadDraft = (): string => {
+  try {
+    return sessionStorage.getItem(DRAFT) ?? "";
+  } catch {
+    return "";
+  }
+};
+export function saveDraft(text: string) {
+  try {
+    if (text) sessionStorage.setItem(DRAFT, text);
+    else sessionStorage.removeItem(DRAFT);
+  } catch {
+    // As above.
+  }
+}
+
 /** The latest pattern as plain text, or null before there is one. */
 export function patternText(lines: Line[]): string | null {
   const start = lines.map(l => Boolean(l.name)).lastIndexOf(true);
