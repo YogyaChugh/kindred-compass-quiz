@@ -6,7 +6,8 @@ import { sendMail, type SmtpOptions } from "./smtp.js";
  * Where a lead is kept and how the read is emailed. Both are picked by server settings
  * (environment variables on Vercel), so they can be swapped without touching the page.
  *
- *   LEAD_STORE=supabase   SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, LEADS_TABLE (default "leads")
+ *   LEAD_STORE=supabase   SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, LEADS_TABLE (default
+ *                         "kindred_compass_emails", made by supabase/kindred_compass_emails.sql)
  *   MAIL_PROVIDER=gmail   GMAIL_EMAIL, GMAIL_APP_PASSWORD, MAIL_FROM_NAME (default
  *                         "Teja from Meant2Bae"), MAIL_REPLY_TO (optional)
  *   MAIL_PROVIDER=resend  RESEND_API_KEY, MAIL_FROM, MAIL_REPLY_TO (optional)
@@ -18,10 +19,23 @@ import { sendMail, type SmtpOptions } from "./smtp.js";
 type Env = Record<string, string | undefined>;
 type Fetch = typeof fetch;
 
+/** One kept address. Never the chat's words or anything else the visitor typed. */
+export interface EmailRecord {
+  email: string;
+  source: "quiz" | "chat";
+  patternName: string;
+  /** Quiz only. */
+  variant?: string | null;
+  patternKey?: string | null;
+  answers?: string[];
+}
+
 export interface Store {
   name: string;
-  save(lead: LeadRequest): Promise<void>;
+  save(record: EmailRecord): Promise<void>;
 }
+
+export const DEFAULT_TABLE = "kindred_compass_emails";
 
 export interface Mailer {
   name: string;
@@ -32,29 +46,31 @@ export function pickStore(env: Env, f: Fetch = fetch): Store | null {
   if (env.LEAD_STORE !== "supabase") return null;
   const url = env.SUPABASE_URL?.replace(/\/+$/, "");
   const key = env.SUPABASE_SERVICE_ROLE_KEY;
-  const table = env.LEADS_TABLE || "leads";
+  const table = env.LEADS_TABLE || DEFAULT_TABLE;
   if (!url || !key || !/^[a-z_][a-z0-9_]{0,62}$/.test(table)) return null;
   return {
     name: "supabase",
-    async save(lead) {
-      const res = await f(`${url}/rest/v1/${table}`, {
+    async save(r) {
+      // One row per address: a repeat keeps its first date and takes the newest pattern.
+      const res = await f(`${url}/rest/v1/${table}?on_conflict=email`, {
         method: "POST",
         headers: {
           apikey: key,
           authorization: `Bearer ${key}`,
           "content-type": "application/json",
-          prefer: "return=minimal",
+          prefer: "resolution=merge-duplicates,return=minimal",
         },
         body: JSON.stringify({
-          email: lead.email,
-          variant: lead.variant,
-          pattern_key: lead.result.patternPath,
-          pattern_name: lead.result.name,
-          answers: lead.answers,
+          email: r.email,
+          source: r.source,
+          variant: r.variant ?? null,
+          pattern_key: r.patternKey ?? null,
+          pattern_name: r.patternName.slice(0, 80),
+          answers: r.answers ?? [],
+          last_seen_at: new Date().toISOString(),
         }),
       });
-      // 409: this email is already on the list, which is fine.
-      if (!res.ok && res.status !== 409) throw new Error(`supabase ${res.status}`);
+      if (!res.ok) throw new Error(`supabase ${res.status}`);
     },
   };
 }
@@ -108,7 +124,14 @@ export async function deliver(lead: LeadRequest, env: Env, siteUrl: string, f: F
   let sent = false;
   if (store) {
     try {
-      await store.save(lead);
+      await store.save({
+        email: lead.email,
+        source: "quiz",
+        variant: lead.variant,
+        patternKey: lead.result.patternPath,
+        patternName: lead.result.name,
+        answers: lead.answers,
+      });
       saved = true;
     } catch (e) {
       console.error("lead store failed:", e instanceof Error ? e.message : e);

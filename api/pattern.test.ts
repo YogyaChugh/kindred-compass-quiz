@@ -6,7 +6,7 @@ import { check, directive, enoughTold, isLost, oneQuestion, saidIt, stageOf, tri
 import { CAPS, MemoryCounter } from "./_lib/pattern/limits";
 import { connect, haiku } from "./_lib/pattern/ai";
 import { OPENER_OPTIONS } from "./_lib/pattern/opener";
-import type { Mailer } from "./_lib/destinations";
+import type { Mailer, Store } from "./_lib/destinations";
 import { cleanEmail, inboxOf, patternEmail } from "./_lib/pattern/email";
 import { pickSecret } from "./_lib/pattern/token";
 import { SYSTEM_PROMPT } from "./_lib/pattern/rules";
@@ -466,6 +466,34 @@ describe("emailing the pattern", () => {
     const res = await post({ chat: (await play(d)).view!.chat, email: "a@b.co" }, d);
     expect([res.status, await res.json()]).toEqual([502, { error: "email_failed" }]);
     expect(JSON.stringify(vi.mocked(console.error).mock.calls)).not.toContain("a@b.co");
+  });
+
+  it("keeps the address and the pattern's name, never the chat, when a store is set", async () => {
+    const kept: unknown[] = [];
+    const store: Store = { name: "test", save: async r => { kept.push(r); } };
+    const { sent } = setup();
+    const d = deps({ mailer: { name: "test", send: async (to, m) => { sent.push({ to, ...m }); } }, store });
+    const { view } = await play(d);
+    expect(view!.keepsEmail).toBe(true);
+    const res = await post({ chat: view!.chat, email: " Sam@Example.com " }, d);
+    expect(await res.json()).toEqual({ sent: true, saved: true });
+    expect(kept).toEqual([{ email: "sam@example.com", source: "chat", patternName: expect.any(String) }]);
+    expect(JSON.stringify(kept)).not.toContain("went flat");
+    expect(Object.keys(kept[0] as object).sort()).toEqual(["email", "patternName", "source"]);
+  });
+
+  it("still sends when keeping the address fails, and says nothing is kept without a store", async () => {
+    const { sent, d: plain } = setup();
+    const { view: v1 } = await play(plain);
+    expect(v1!.keepsEmail).toBeUndefined();
+    expect(await (await post({ chat: v1!.chat, email: "a@b.co" }, plain)).json()).toEqual({ sent: true, saved: false });
+    const broken: Store = { name: "test", save: async () => { throw new Error("db down"); } };
+    const d = deps({ mailer: { name: "test", send: async (to, m) => { sent.push({ to, ...m }); } }, store: broken });
+    const { view } = await play(d);
+    const res = await post({ chat: view!.chat, email: "c@d.co" }, d);
+    expect([res.status, await res.json()]).toEqual([200, { sent: true, saved: false }]);
+    expect(sent.map(s => s.to)).toEqual(["a@b.co", "c@d.co"]);
+    expect(JSON.stringify(vi.mocked(console.error).mock.calls)).not.toContain("c@d.co");
   });
 
   it("escapes what goes into the email", () => {

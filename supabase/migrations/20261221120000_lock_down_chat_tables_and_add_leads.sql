@@ -9,8 +9,7 @@
 --     user/assistant messages of up to 4,000 characters. No reading, editing or deleting.
 --   * Answers, the final read and the completion time are written by the
 --     update-session Edge Function with the service role.
---   * leads has row-level security on and no visitor rules at all; only the
---     site's /api/lead function (service role key) can touch it.
+--   * Emails are kept in a separate table, see supabase/kindred_compass_emails.sql.
 -- Existing rows are left as they are. See docs/security.md for the optional clean-up.
 
 -- 1. Chat sessions and messages: drop the open rules.
@@ -47,19 +46,5 @@ alter table public.chat_messages
 alter table public.chat_sessions
   add constraint chat_sessions_analysis_length check (analysis is null or char_length(analysis) <= 4000) not valid;
 
--- 2. Emails from the quiz. Written only by the site's /api/lead function with the service
--- role key. Visitors gave the email to receive their read and nothing else: there is no
--- marketing opt-in, so these rows must not be used for newsletters.
-create table if not exists public.leads (
-  id uuid primary key default gen_random_uuid(),
-  email text not null unique check (email = lower(email) and char_length(email) <= 254 and email like '%_@_%._%'),
-  variant text not null check (variant in ('v1', 'v2', 'v3')),
-  pattern_key text check (pattern_key is null or char_length(pattern_key) <= 120),
-  pattern_name text check (pattern_name is null or char_length(pattern_name) <= 60),
-  answers jsonb not null default '[]'::jsonb,
-  created_at timestamptz not null default now()
-);
-
-alter table public.leads enable row level security;
-revoke all on public.leads from anon, authenticated;
--- No policies on purpose: with RLS on and no rules, visitors can do nothing here.
+-- 2. Emails from the quiz and the pattern chat now live in their own table, made by
+--    supabase/kindred_compass_emails.sql, so this migration no longer makes one.

@@ -4,7 +4,7 @@ import { connect, haiku } from "./_lib/pattern/ai.js";
 import { applyReply, hear, newChat, nextReply, type Ask, type Said } from "./_lib/pattern/turn.js";
 import { soundsUnsafe, SUPPORT_TEXT, type Chat } from "./_lib/pattern/engine.js";
 import { CAPS, EMAIL_CAPS, MemoryCounter, rateLimits } from "./_lib/pattern/limits.js";
-import { pickMailer, type Mailer } from "./_lib/destinations.js";
+import { pickMailer, pickStore, type Mailer, type Store } from "./_lib/destinations.js";
 import { cleanEmail, inboxOf, patternEmail } from "./_lib/pattern/email.js";
 import { fingerprint, open, pickSecret, seal } from "./_lib/pattern/token.js";
 
@@ -12,15 +12,16 @@ import { fingerprint, open, pickSecret, seal } from "./_lib/pattern/token.js";
  * POST /api/pattern: the dating pattern chat.
  *   { text }        their reply to the opener, which starts a chat
  *   { text, chat }  everything they say after that
- *   { email, chat }  emails them the pattern they were given
+ *   { email, chat }  emails them the pattern they were given, and keeps the address with the
+ *                    pattern's name when a store is set (never the chat's words)
  * `chat` is the signed token from the previous reply. Every reply is a View.
  */
 
 const DAY = 24 * 60 * 60;
 const COOKIE = "kc_visitor";
 
-/** `canEmail` is there once they have a pattern and a sender is set up. */
-export type View = Said & { chat?: string; canEmail?: true };
+/** `canEmail` is there once they have a pattern and a sender is set up; `keepsEmail` when addresses are kept too. */
+export type View = Said & { chat?: string; canEmail?: true; keepsEmail?: true };
 
 class Stop extends Error {
   constructor(public status: number, public code: string) {
@@ -37,6 +38,8 @@ export interface Deps {
   ask: Ask | null;
   /** Null when no email sender is set up. */
   mailer?: Mailer | null;
+  /** Null when addresses aren't kept. */
+  store?: Store | null;
   now: () => number;
 }
 
@@ -107,13 +110,24 @@ export async function handle(request: Request, deps: Deps): Promise<Response> {
         if (counter.add(key, CAPS.chatDays * DAY) > cap) throw new Stop(429, "email_limit");
       }
       const site = (env.SITE_URL || url.origin).replace(/\/+$/, "");
+      // Keeping the address must never stop the email, so a failed save is only logged.
+      const keeping = deps.store
+        ? deps.store
+            .save({ email, source: "chat", patternName: chat.read.name.replace(/\s+/g, " ").trim() })
+            .then(() => true)
+            .catch(() => {
+              console.error("pattern chat: saving the address failed");
+              return false;
+            })
+        : Promise.resolve(false);
       try {
         await deps.mailer.send(email, patternEmail(chat.read, site));
       } catch {
+        await keeping;
         console.error("pattern chat: the email sender failed");
         throw new Stop(502, "email_failed");
       }
-      return json({ sent: true });
+      return json({ sent: true, saved: await keeping });
     }
 
     const text = clean(body.text, CAPS.maxAnswerChars);
@@ -134,7 +148,7 @@ export async function handle(request: Request, deps: Deps): Promise<Response> {
       // Counted here too, so replaying an old step doesn't buy extra turns.
       if (counter.add(`pattern:chat:${chat.id}`, CAPS.chatDays * DAY) > CAPS.maxTurnsPerChat) throw new Stop(429, "chat_used_up");
       const said = applyReply(chat, await nextReply(chat, ask));
-      const view: View = said.support ? said : { ...said, chat: seal(chat, secret), ...(chat.read && deps.mailer ? { canEmail: true } : {}) };
+      const view: View = said.support ? said : { ...said, chat: seal(chat, secret), ...(chat.read && deps.mailer ? { canEmail: true, ...(deps.store ? { keepsEmail: true } : {}) } : {}) };
       return json(view, 200, headers);
     };
     if (body.chat !== undefined) return await reply();
@@ -173,7 +187,7 @@ const memory = new MemoryCounter();
 export function POST(request: Request): Promise<Response> {
   const env = process.env as Env;
   const ai = connect(env);
-  return handle(request, { env, counter: memory, secret: pickSecret(env), ask: ai && haiku(ai), mailer: pickMailer(env), now: Date.now });
+  return handle(request, { env, counter: memory, secret: pickSecret(env), ask: ai && haiku(ai), mailer: pickMailer(env), store: pickStore(env), now: Date.now });
 }
 
 export function GET(): Response {

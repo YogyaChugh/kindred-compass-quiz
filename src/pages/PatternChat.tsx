@@ -25,7 +25,7 @@ function download(text: string) {
 }
 
 /** What they can do with their pattern. Shown once they have it, and never in the way of it. */
-const Keep = ({ text, onSave, onEmail, onAgain }: { text: string; onSave: (text: string) => void; onEmail?: (email: string) => Promise<void>; onAgain?: () => void }) => {
+const Keep = ({ text, onSave, onEmail, onAgain, keeps }: { text: string; onSave: (text: string) => void; onEmail?: (email: string) => Promise<void>; onAgain?: () => void; keeps?: boolean }) => {
   const [asking, setAsking] = useState(false);
   const [email, setEmail] = useState("");
   const [state, setState] = useState<"" | "sending" | "sent">("");
@@ -64,6 +64,11 @@ const Keep = ({ text, onSave, onEmail, onAgain }: { text: string; onSave: (text:
             <input type="email" required maxLength={254} autoComplete="email" aria-label="Your email" placeholder="Your email" value={email} onChange={e => setEmail(e.target.value)} />
             <button type="submit" disabled={state === "sending"}>{state === "sending" ? "Sending" : "Send"}</button>
           </div>
+          <p className="pc-note">
+            {keeps
+              ? "We keep your address and your pattern's name, never your chat."
+              : "We use your address only to send this."}
+          </p>
         </form>
       )}
       {state === "sent" && <p role="status">Sent. Check your inbox.</p>}
@@ -190,6 +195,7 @@ const PatternChat = ({ send = sendToServer, email = emailFromServer, save = down
               text={pattern}
               onSave={save}
               onEmail={last?.canEmail && !over ? to => email(to, last.chat) : undefined}
+              keeps={last?.keepsEmail === true}
               onAgain={!open || saved ? again : undefined}
             />
           )}

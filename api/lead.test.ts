@@ -66,15 +66,19 @@ describe("POST /api/lead", () => {
     const res = await POST(req(good));
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ saved: true, sent: true });
-    expect(calls[0].url).toBe("https://db.example/rest/v1/leads");
-    expect(calls[0].body).toMatchObject({ email: "maya@example.com", variant: "v1", pattern_name: "The Spark Seeker" });
+    expect(calls[0].url).toBe("https://db.example/rest/v1/kindred_compass_emails?on_conflict=email");
+    expect(calls[0].body).toMatchObject({ email: "maya@example.com", source: "quiz", variant: "v1", pattern_name: "The Spark Seeker" });
     expect(calls[1].url).toBe("https://api.resend.com/emails");
     expect(calls[1].body).toMatchObject({ to: ["maya@example.com"], subject: "Your dating pattern: The Spark Seeker" });
   });
 
-  it("treats an email already on the list as saved, and reports a failed send", async () => {
+  it("updates an address already on the list instead of adding a second row, and reports a failed send", async () => {
     const lead = cleanLeadRequest(good);
-    const f = vi.fn(async (url: string) => new Response(null, { status: String(url).includes("rest") ? 409 : 500 }));
+    const seen: RequestInit[] = [];
+    const f = vi.fn(async (url: string, init: RequestInit) => {
+      if (String(url).includes("rest")) seen.push(init);
+      return new Response(null, { status: String(url).includes("rest") ? 201 : 500 });
+    });
     const out = await deliver(
       lead,
       { LEAD_STORE: "supabase", SUPABASE_URL: "https://db.example", SUPABASE_SERVICE_ROLE_KEY: "k", MAIL_PROVIDER: "resend", RESEND_API_KEY: "k", MAIL_FROM: "a@b.co" },
@@ -82,6 +86,7 @@ describe("POST /api/lead", () => {
       f as unknown as typeof fetch,
     );
     expect(out).toEqual({ configured: true, saved: true, sent: false });
+    expect((seen[0].headers as Record<string, string>).prefer).toContain("resolution=merge-duplicates");
   });
 });
 

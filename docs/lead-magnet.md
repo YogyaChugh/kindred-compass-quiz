@@ -18,33 +18,45 @@ must not be used for newsletters or marketing.
 
 ## Email step
 
-The page posts to `/api/lead` (`api/lead.ts`), a Vercel function on the same site. A valid
-email shows the full read on screen straight away. The server then does two separate things,
-each switched on by server settings in Vercel (Project → Settings → Environment Variables).
-Keys never go in the page or the repo.
+Both the pattern chat (home page, `/api/pattern`) and the quiz (`/api/lead`) use the same two
+server steps, each switched on by settings in Vercel (Project → Settings → Environment
+Variables). Keys never go in the page or the repo. With no settings the site works as before:
+the chat shows no "Email it to me", and the quiz shows the read and says nothing was saved or sent.
 
-| Step | Settings | Without them |
+### 1. Make the table (once)
+
+Paste `supabase/kindred_compass_emails.sql` into the SQL editor of the Supabase project you
+choose and run it. It makes only `kindred_compass_emails` and touches nothing else; running it
+again changes nothing. Visitors and the public key can't read or change it; only the server,
+with the service role key, writes.
+
+One row per address. A repeat address, from the quiz or the chat, keeps its first date and
+takes the newest pattern (`last_seen_at` moves). The chat keeps only the address and the
+pattern's name, never anything said in the chat. If saving fails the email still goes.
+
+### 2. Settings in Vercel
+
+| Name | What goes in it | Secret |
 | --- | --- | --- |
-| Keep the email in Supabase | `LEAD_STORE=supabase`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `LEADS_TABLE` (default `leads`) | Not saved |
-| Email the read from Gmail | `MAIL_PROVIDER=gmail`, `GMAIL_EMAIL` (the sending address), `GMAIL_APP_PASSWORD` (a Google app password, not the account password), `MAIL_FROM_NAME` (optional, default "Teja from Meant2Bae"), `MAIL_REPLY_TO` (optional) | Not sent |
-| Links in the email | `SITE_URL` (optional, defaults to the site's own address) | |
+| `MAIL_PROVIDER` | `gmail` | No |
+| `GMAIL_EMAIL` | the Gmail address the readiness quiz sends from | No |
+| `GMAIL_APP_PASSWORD` | a Google app password for that account (Google Account → Security → App passwords; needs 2-step verification). Not the normal password | Yes |
+| `MAIL_FROM_NAME` | optional; default "Teja from Meant2Bae" | No |
+| `MAIL_REPLY_TO` | optional; where replies should go | No |
+| `LEAD_STORE` | `supabase` | No |
+| `SUPABASE_URL` | the project's URL, `https://<project>.supabase.co` (Project Settings → API) | No |
+| `SUPABASE_SERVICE_ROLE_KEY` | the project's service role key (Project Settings → API). Server only, never in the page | Yes |
+| `LEADS_TABLE` | optional; only if you named the table something else | No |
+| `SITE_URL` | optional; the site's address for links in emails, defaults to the site itself | No |
 
-With neither set, the endpoint answers 503 and the page says the email wasn't saved and
-nothing was sent. The page says "We've emailed you a copy" only when the server reports a send.
+Set them for Production, then redeploy (Deployments → the latest → Redeploy) so the functions
+pick them up. With only the mail settings, emails go out but nothing is kept; with only the
+Supabase settings, the quiz keeps addresses but nothing is sent and the chat offers no email.
 
-The table the function writes to is in
-`supabase/migrations/20261221120000_lock_down_chat_tables_and_add_leads.sql` (`leads`: email,
-variant, pattern_key, pattern_name, answers, created_at; no visitor access). It is not applied
-to any live database.
-
-The email itself is built in `api/_lib/readEmail.ts` from the answers, worked out again on the
-server, so no text from the visitor's request goes into it. Gmail is sent through
-smtp.gmail.com on port 465 by a small sender in `api/_lib/smtp.ts`, with no extra package.
-`MAIL_PROVIDER=resend` (`RESEND_API_KEY`, `MAIL_FROM`) also works; other providers go in
-`pickMailer` in `api/_lib/destinations.ts`. Gmail accounts have a daily sending cap.
-
-Still to do before real traffic: a send limit per email and per visitor, since anyone can type
-someone else's address.
+The quiz email is built in `api/_lib/readEmail.ts` and the chat's in `api/_lib/pattern/email.ts`,
+both from text worked out on the server. Gmail goes through smtp.gmail.com on port 465
+(`api/_lib/smtp.ts`, no extra package). Gmail accounts have a daily sending cap. The chat limits
+how often one address, one visitor and the whole site can be emailed; the quiz doesn't yet.
 
 ## How answers lead to a result
 
