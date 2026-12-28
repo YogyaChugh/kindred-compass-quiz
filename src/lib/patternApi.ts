@@ -29,8 +29,11 @@ export class ChatError extends Error {
 }
 
 export type Reply = View;
-export type Send = (text: string, chat?: string) => Promise<Reply>;
-export type SendEmail = (email: string, chat?: string) => Promise<void>;
+/** `noticed`: the page told them the chat is saved, so the server may save it. */
+export type Send = (text: string, chat?: string, noticed?: boolean) => Promise<Reply>;
+export type SendEmail = (email: string, chat?: string, noticed?: boolean) => Promise<void>;
+/** Whether the server saves chats. False whenever it can't tell. */
+export type GetSettings = () => Promise<{ saves: boolean }>;
 
 const tooSlow = (e: unknown) => (e as Error)?.name === "TimeoutError";
 
@@ -54,7 +57,16 @@ async function post(body: Record<string, unknown>) {
   return data;
 }
 
-export const sendToServer: Send = (text, chat) => post({ text, chat });
-export const emailFromServer: SendEmail = async (email, chat) => {
-  await post({ email, chat });
+export const sendToServer: Send = (text, chat, noticed) => post({ text, chat, ...(noticed ? { noticed: true } : {}) });
+export const emailFromServer: SendEmail = async (email, chat, noticed) => {
+  await post({ email, chat, ...(noticed ? { noticed: true } : {}) });
+};
+export const settingsFromServer: GetSettings = async () => {
+  try {
+    const res = await fetch("/api/pattern", { signal: AbortSignal.timeout?.(10_000) });
+    const data = res.ok ? await res.json() : {};
+    return { saves: data?.saves === true };
+  } catch {
+    return { saves: false };
+  }
 };

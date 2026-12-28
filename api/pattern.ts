@@ -7,15 +7,23 @@ import { CAPS, EMAIL_CAPS, MemoryCounter, rateLimits } from "./_lib/pattern/limi
 import { pickMailer, pickStore, type Mailer, type Store } from "./_lib/destinations.js";
 import { cleanEmail, inboxOf, patternEmail } from "./_lib/pattern/email.js";
 import { fingerprint, open, pickSecret, seal } from "./_lib/pattern/token.js";
+import { quietly, statusOf, transcriptOf } from "./_lib/pattern/record.js";
 
 /**
  * POST /api/pattern: the dating pattern chat.
  *   { text }        their reply to the opener, which starts a chat
  *   { text, chat }  everything they say after that
  *   { email, chat }  emails them the pattern they were given, and keeps the address with the
- *                    pattern's name when a store is set (never the chat's words)
+ *                    pattern's name when a store is set
  * `chat` is the signed token from the previous reply. Every reply is a View.
+ *
+ * With a store set and `noticed: true` (the page showed that the chat is saved), each reply
+ * also saves the chat so far. A message that sets off the safety check is never saved, only
+ * that the chat ended there. GET says whether chats are saved, so the page can say so first.
  */
+
+/** Longest a reply waits for a save. Replies take 2 to 7 seconds; a save usually well under one. */
+const SAVE_WAIT_MS = 800;
 
 const DAY = 24 * 60 * 60;
 const COOKIE = "kc_visitor";
@@ -89,6 +97,9 @@ export async function handle(request: Request, deps: Deps): Promise<Response> {
     if (!body || typeof body !== "object") throw new Stop(400, "bad_request");
 
     const { counter, secret, env, now, ask } = deps;
+    const store = deps.store ?? null;
+    // Only chats whose page told the visitor they're saved.
+    const keep = Boolean(store) && body.noticed === true;
     if (!secret || !ask) throw new Stop(503, "not_connected");
     const limits = rateLimits(env);
     const today = new Date(now()).toISOString().slice(0, 10);
@@ -112,8 +123,10 @@ export async function handle(request: Request, deps: Deps): Promise<Response> {
       const site = (env.SITE_URL || url.origin).replace(/\/+$/, "");
       // Keeping the address must never stop the email, so a failed save is only logged.
       const keeping = deps.store
-        ? deps.store
-            .save({ email, source: "chat", patternName: chat.read.name.replace(/\s+/g, " ").trim() })
+        ? Promise.all([
+            deps.store.save({ email, source: "chat", patternName: chat.read.name.replace(/\s+/g, " ").trim(), chatId: chat.id }),
+            keep ? deps.store.saveChat({ id: chat.id, email }) : null,
+          ])
             .then(() => true)
             .catch(() => {
               console.error("pattern chat: saving the address failed");
@@ -142,12 +155,30 @@ export async function handle(request: Request, deps: Deps): Promise<Response> {
     }
     if (now() - chat.startedAt > CAPS.chatDays * DAY * 1000) throw new Stop(410, "chat_expired");
     if (!hear(chat, text)) throw new Stop(400, "bad_chat");
-    if (soundsUnsafe(text)) return json({ messages: [SUPPORT_TEXT], options: [], support: true, open: false } satisfies View);
+    if (soundsUnsafe(text)) {
+      // Only that it ended here. The message itself is never saved.
+      if (keep) await quietly(store!.saveChat({ id: chat.id, startedAt: chat.startedAt, status: "support" }), SAVE_WAIT_MS, "the chat");
+      return json({ messages: [SUPPORT_TEXT], options: [], support: true, open: false } satisfies View);
+    }
 
     const reply = async () => {
       // Counted here too, so replaying an old step doesn't buy extra turns.
       if (counter.add(`pattern:chat:${chat.id}`, CAPS.chatDays * DAY) > CAPS.maxTurnsPerChat) throw new Stop(429, "chat_used_up");
       const said = applyReply(chat, await nextReply(chat, ask));
+      if (keep) {
+        const record = said.support
+          ? { id: chat.id, startedAt: chat.startedAt, status: "support" }
+          : {
+              id: chat.id,
+              startedAt: chat.startedAt,
+              lines: transcriptOf(chat),
+              lastReply: said.messages.join("\n"),
+              patternName: chat.read?.name.trim() ?? null,
+              pattern: chat.read ?? null,
+              status: statusOf(chat, said),
+            };
+        await quietly(store!.saveChat(record), SAVE_WAIT_MS, "the chat");
+      }
       const view: View = said.support ? said : { ...said, chat: seal(chat, secret), ...(chat.read && deps.mailer ? { canEmail: true, ...(deps.store ? { keepsEmail: true } : {}) } : {}) };
       return json(view, 200, headers);
     };
@@ -190,6 +221,7 @@ export function POST(request: Request): Promise<Response> {
   return handle(request, { env, counter: memory, secret: pickSecret(env), ask: ai && haiku(ai), mailer: pickMailer(env), store: pickStore(env), now: Date.now });
 }
 
+/** Whether chats are saved, so the page can tell the visitor before they type. */
 export function GET(): Response {
-  return json({ error: "method not allowed" }, 405);
+  return json({ saves: Boolean(pickStore(process.env as Env)) });
 }

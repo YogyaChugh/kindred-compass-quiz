@@ -21,18 +21,20 @@ must not be used for newsletters or marketing.
 Both the pattern chat (home page, `/api/pattern`) and the quiz (`/api/lead`) use the same two
 server steps, each switched on by settings in Vercel (Project → Settings → Environment
 Variables). Keys never go in the page or the repo. With no settings the site works as before:
-the chat shows no "Email it to me", and the quiz shows the read and says nothing was saved or sent.
+the chat shows no "Email it to me" and no notice that it's saved, and the quiz shows the read and
+says nothing was saved or sent.
 
-### 1. Make the table (once)
+### 1. Make the tables (once)
 
 Paste `supabase/kindred_compass_emails.sql` into the SQL editor of the Supabase project you
-choose and run it. It makes only `kindred_compass_emails` and touches nothing else; running it
-again changes nothing. Visitors and the public key can't read or change it; only the server,
-with the service role key, writes.
+choose and run it. It makes only `kindred_compass_emails` and `kindred_compass_chats` and touches
+nothing else; running it again, or after its earlier version, is safe. Visitors and the public
+key can't read or change them; only the server, with the service role key, writes.
 
-One row per address. A repeat address, from the quiz or the chat, keeps its first date and
-takes the newest pattern (`last_seen_at` moves). The chat keeps only the address and the
-pattern's name, never anything said in the chat. If saving fails the email still goes.
+One email row per address. A repeat address, from the quiz or the chat, keeps its first date and
+takes the newest pattern (`last_seen_at` moves, `last_chat_id` points at the chat). The pattern
+chat itself is saved as it goes, once the page has told the visitor so; see
+`docs/pattern-chat.md`. If saving fails, the email and the chat still work.
 
 ### 2. Settings in Vercel
 
@@ -46,12 +48,13 @@ pattern's name, never anything said in the chat. If saving fails the email still
 | `LEAD_STORE` | `supabase` | No |
 | `SUPABASE_URL` | the project's URL, `https://<project>.supabase.co` (Project Settings → API) | No |
 | `SUPABASE_SERVICE_ROLE_KEY` | the project's service role key (Project Settings → API). Server only, never in the page | Yes |
-| `LEADS_TABLE` | optional; only if you named the table something else | No |
+| `LEADS_TABLE`, `CHATS_TABLE` | optional; only if you named the tables something else | No |
 | `SITE_URL` | optional; the site's address for links in emails, defaults to the site itself | No |
 
 Set them for Production, then redeploy (Deployments → the latest → Redeploy) so the functions
 pick them up. With only the mail settings, emails go out but nothing is kept; with only the
-Supabase settings, the quiz keeps addresses but nothing is sent and the chat offers no email.
+Supabase settings, chats and quiz addresses are kept but nothing is sent and the chat offers no
+email.
 
 The quiz email is built in `api/_lib/readEmail.ts` and the chat's in `api/_lib/pattern/email.ts`,
 both from text worked out on the server. Gmail goes through smtp.gmail.com on port 465

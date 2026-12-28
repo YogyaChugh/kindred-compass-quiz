@@ -7,7 +7,8 @@ import { sendMail, type SmtpOptions } from "./smtp.js";
  * (environment variables on Vercel), so they can be swapped without touching the page.
  *
  *   LEAD_STORE=supabase   SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, LEADS_TABLE (default
- *                         "kindred_compass_emails", made by supabase/kindred_compass_emails.sql)
+ *                         "kindred_compass_emails") and CHATS_TABLE (default "kindred_compass_chats"),
+ *                         both made by supabase/kindred_compass_emails.sql
  *   MAIL_PROVIDER=gmail   GMAIL_EMAIL, GMAIL_APP_PASSWORD, MAIL_FROM_NAME (default
  *                         "Teja from Meant2Bae"), MAIL_REPLY_TO (optional)
  *   MAIL_PROVIDER=resend  RESEND_API_KEY, MAIL_FROM, MAIL_REPLY_TO (optional)
@@ -19,23 +20,49 @@ import { sendMail, type SmtpOptions } from "./smtp.js";
 type Env = Record<string, string | undefined>;
 type Fetch = typeof fetch;
 
-/** One kept address. Never the chat's words or anything else the visitor typed. */
+/** One kept address. */
 export interface EmailRecord {
   email: string;
   source: "quiz" | "chat";
   patternName: string;
+  /** The pattern chat it came from, if any. */
+  chatId?: string;
   /** Quiz only. */
   variant?: string | null;
   patternKey?: string | null;
   answers?: string[];
 }
 
+/** One line of a saved pattern chat. */
+export interface ChatLine {
+  from: "meant2bae" | "visitor";
+  text: string;
+}
+
+/**
+ * A pattern chat, saved as it goes. Only the fields given are written, so a later save can
+ * add the email or the ending without touching the rest. No IP, location or device.
+ */
+export interface ChatRecord {
+  id: string;
+  startedAt?: number;
+  lines?: ChatLine[];
+  lastReply?: string;
+  patternName?: string | null;
+  pattern?: unknown;
+  /** in_progress, pattern_given, finished, unclear, ended_insults or support. */
+  status?: string;
+  email?: string;
+}
+
 export interface Store {
   name: string;
   save(record: EmailRecord): Promise<void>;
+  saveChat(record: ChatRecord): Promise<void>;
 }
 
 export const DEFAULT_TABLE = "kindred_compass_emails";
+export const DEFAULT_CHATS_TABLE = "kindred_compass_chats";
 
 export interface Mailer {
   name: string;
@@ -47,30 +74,47 @@ export function pickStore(env: Env, f: Fetch = fetch): Store | null {
   const url = env.SUPABASE_URL?.replace(/\/+$/, "");
   const key = env.SUPABASE_SERVICE_ROLE_KEY;
   const table = env.LEADS_TABLE || DEFAULT_TABLE;
-  if (!url || !key || !/^[a-z_][a-z0-9_]{0,62}$/.test(table)) return null;
+  const chats = env.CHATS_TABLE || DEFAULT_CHATS_TABLE;
+  const name = /^[a-z_][a-z0-9_]{0,62}$/;
+  if (!url || !key || !name.test(table) || !name.test(chats)) return null;
+  // One row per key: a repeat updates only the columns sent.
+  const upsert = async (into: string, onConflict: string, row: Record<string, unknown>) => {
+    const res = await f(`${url}/rest/v1/${into}?on_conflict=${onConflict}`, {
+      method: "POST",
+      headers: {
+        apikey: key,
+        authorization: `Bearer ${key}`,
+        "content-type": "application/json",
+        prefer: "resolution=merge-duplicates,return=minimal",
+      },
+      body: JSON.stringify(row),
+    });
+    if (!res.ok) throw new Error(`supabase ${res.status}`);
+  };
   return {
     name: "supabase",
-    async save(r) {
-      // One row per address: a repeat keeps its first date and takes the newest pattern.
-      const res = await f(`${url}/rest/v1/${table}?on_conflict=email`, {
-        method: "POST",
-        headers: {
-          apikey: key,
-          authorization: `Bearer ${key}`,
-          "content-type": "application/json",
-          prefer: "resolution=merge-duplicates,return=minimal",
-        },
-        body: JSON.stringify({
-          email: r.email,
-          source: r.source,
-          variant: r.variant ?? null,
-          pattern_key: r.patternKey ?? null,
-          pattern_name: r.patternName.slice(0, 80),
-          answers: r.answers ?? [],
-          last_seen_at: new Date().toISOString(),
-        }),
-      });
-      if (!res.ok) throw new Error(`supabase ${res.status}`);
+    // A repeat address keeps its first date and takes the newest pattern.
+    save: r =>
+      upsert(table, "email", {
+        email: r.email,
+        source: r.source,
+        variant: r.variant ?? null,
+        pattern_key: r.patternKey ?? null,
+        pattern_name: r.patternName.slice(0, 80),
+        answers: r.answers ?? [],
+        ...(r.chatId ? { last_chat_id: r.chatId } : {}),
+        last_seen_at: new Date().toISOString(),
+      }),
+    saveChat: r => {
+      const row: Record<string, unknown> = { id: r.id, updated_at: new Date().toISOString() };
+      if (r.startedAt !== undefined) row.started_at = new Date(r.startedAt).toISOString();
+      if (r.lines !== undefined) row.messages = r.lines;
+      if (r.lastReply !== undefined) row.last_reply = r.lastReply;
+      if (r.patternName !== undefined) row.pattern_name = r.patternName?.slice(0, 80) ?? null;
+      if (r.pattern !== undefined) row.pattern = r.pattern ?? null;
+      if (r.status !== undefined) row.status = r.status;
+      if (r.email !== undefined) row.email = r.email;
+      return upsert(chats, "id", row);
     },
   };
 }

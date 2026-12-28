@@ -468,18 +468,16 @@ describe("emailing the pattern", () => {
     expect(JSON.stringify(vi.mocked(console.error).mock.calls)).not.toContain("a@b.co");
   });
 
-  it("keeps the address and the pattern's name, never the chat, when a store is set", async () => {
+  it("keeps the address, the pattern's name and which chat it came from, when a store is set", async () => {
     const kept: unknown[] = [];
-    const store: Store = { name: "test", save: async r => { kept.push(r); } };
+    const store: Store = { name: "test", save: async r => { kept.push(r); }, saveChat: async () => {} };
     const { sent } = setup();
     const d = deps({ mailer: { name: "test", send: async (to, m) => { sent.push({ to, ...m }); } }, store });
     const { view } = await play(d);
     expect(view!.keepsEmail).toBe(true);
     const res = await post({ chat: view!.chat, email: " Sam@Example.com " }, d);
     expect(await res.json()).toEqual({ sent: true, saved: true });
-    expect(kept).toEqual([{ email: "sam@example.com", source: "chat", patternName: expect.any(String) }]);
-    expect(JSON.stringify(kept)).not.toContain("went flat");
-    expect(Object.keys(kept[0] as object).sort()).toEqual(["email", "patternName", "source"]);
+    expect(kept).toEqual([{ email: "sam@example.com", source: "chat", patternName: expect.any(String), chatId: expect.any(String) }]);
   });
 
   it("still sends when keeping the address fails, and says nothing is kept without a store", async () => {
@@ -487,7 +485,7 @@ describe("emailing the pattern", () => {
     const { view: v1 } = await play(plain);
     expect(v1!.keepsEmail).toBeUndefined();
     expect(await (await post({ chat: v1!.chat, email: "a@b.co" }, plain)).json()).toEqual({ sent: true, saved: false });
-    const broken: Store = { name: "test", save: async () => { throw new Error("db down"); } };
+    const broken: Store = { name: "test", save: async () => { throw new Error("db down"); }, saveChat: async () => { throw new Error("db down"); } };
     const d = deps({ mailer: { name: "test", send: async (to, m) => { sent.push({ to, ...m }); } }, store: broken });
     const { view } = await play(d);
     const res = await post({ chat: view!.chat, email: "c@d.co" }, d);
@@ -499,6 +497,72 @@ describe("emailing the pattern", () => {
   it("escapes what goes into the email", () => {
     const r = read().reply as Parameters<typeof patternEmail>[0];
     expect(patternEmail({ ...r, name: "<img src=x>" }, "https://x").html).not.toContain("<img");
+  });
+});
+
+describe("saving the chat", () => {
+  const recorder = () => {
+    const chats: Record<string, Record<string, unknown>> = {};
+    const emails: unknown[] = [];
+    const store: Store = {
+      name: "test",
+      save: async r => { emails.push(r); },
+      saveChat: async r => { chats[r.id] = { ...chats[r.id], ...Object.fromEntries(Object.entries(r).filter(([, v]) => v !== undefined)) }; },
+    };
+    return { chats, emails, store };
+  };
+  const noticed = (d: Deps) => async (body: Record<string, unknown>) => (await post({ ...body, noticed: true }, d)).json() as Promise<View & { chat: string }>;
+
+  it("saves both sides in order, the pattern and how it stands, once the page has said so", async () => {
+    const { chats, store } = recorder();
+    const d = deps({ store });
+    const say = noticed(d);
+    let view = await say(START);
+    while (!view.name) view = await say({ chat: view.chat, text: ANSWER });
+    const [row] = Object.values(chats);
+    const lines = row.lines as { from: string; text: string }[];
+    expect(lines[0].from).toBe("meant2bae");
+    expect(lines[1]).toEqual({ from: "visitor", text: START.text });
+    expect(lines.filter(l => l.from === "visitor").length).toBeGreaterThan(3);
+    expect(row).toMatchObject({ status: "pattern_given", patternName: "Goes flat once it's certain", startedAt: expect.any(Number) });
+    expect(JSON.stringify(row)).not.toMatch(/x-real-ip|userAgent|address/i);
+  });
+
+  it("saves nothing when the page didn't show the notice, or no store is set", async () => {
+    const { chats, store } = recorder();
+    await play(deps({ store }));
+    expect(chats).toEqual({});
+    expect((await (await post({ ...START, noticed: true })).json()).messages.length).toBeGreaterThan(0);
+  });
+
+  it("never saves a message that sets off the safety check, only that the chat ended there", async () => {
+    const { chats, store } = recorder();
+    const say = noticed(deps({ store }));
+    const q = await say(START);
+    await say({ chat: q.chat, text: "honestly I want to die" });
+    const [row] = Object.values(chats);
+    expect(row.status).toBe("support");
+    expect(JSON.stringify(row)).not.toContain("want to die");
+  });
+
+  it("links the email to the chat, and a slow or broken database doesn't hold up a reply", async () => {
+    const { chats, store } = recorder();
+    const sent: string[] = [];
+    const d = deps({ store, mailer: { name: "t", send: async to => { sent.push(to); } } });
+    const say = noticed(d);
+    let view = await say(START);
+    while (!view.name) view = await say({ chat: view.chat, text: ANSWER });
+    expect(await say({ chat: view.chat, email: "sam@example.com" })).toEqual({ sent: true, saved: true });
+    expect(Object.values(chats)[0].email).toBe("sam@example.com");
+
+    const stuck: Store = { name: "s", save: () => new Promise(() => {}), saveChat: () => new Promise(() => {}) };
+    const broken: Store = { name: "b", save: async () => { throw new Error("down"); }, saveChat: async () => { throw new Error("down"); } };
+    for (const s of [stuck, broken]) {
+      const t = Date.now();
+      const res = await post({ ...START, noticed: true }, deps({ store: s }));
+      expect(res.status).toBe(200);
+      expect(Date.now() - t).toBeLessThan(2000);
+    }
   });
 });
 
@@ -519,7 +583,7 @@ describe("safety", () => {
     expect((await post({ chat: forged, text: "hi" })).status).toBe(400);
     expect((await post({ chat: q.chat, text: "hi" }, deps({ now: () => Date.now() + 8 * 86_400_000 }))).status).toBe(410);
     expect((await post(START, deps(), { origin: "https://evil.example" })).status).toBe(403);
-    expect(GET().status).toBe(405);
+    expect(GET().status).toBe(200);
   });
 });
 

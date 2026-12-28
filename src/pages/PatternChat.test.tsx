@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { act, render, screen, fireEvent, cleanup } from "@testing-library/react";
-import PatternChat from "./PatternChat";
+import PatternChat, { SAVED_NOTICE } from "./PatternChat";
 import { saveChat } from "@/lib/savedChat";
 import { OPENER_OPTIONS } from "../../api/_lib/pattern/opener";
 
@@ -19,7 +19,7 @@ describe("the opening topics", () => {
     for (const o of OPENER_OPTIONS) expect(screen.getByRole("button", { name: o })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: OPENER_OPTIONS[1] }));
     expect(await screen.findByText("What happened?")).toBeInTheDocument();
-    expect(send).toHaveBeenCalledWith(OPENER_OPTIONS[1], undefined);
+    expect(send).toHaveBeenCalledWith(OPENER_OPTIONS[1], undefined, false);
     for (const o of OPENER_OPTIONS) expect(screen.queryByRole("button", { name: o })).toBeNull();
   });
 });
@@ -78,5 +78,25 @@ describe("a slow reply", () => {
     cleanup();
     render(<PatternChat send={send} />);
     expect(box().value).toBe("");
+  });
+});
+
+describe("when chats are saved", () => {
+  it("says so above the message box before they type, and tells the server it did", async () => {
+    const send = vi.fn().mockResolvedValue({ messages: ["What happened?"], options: [], open: true, chat: "t" });
+    render(<PatternChat send={send} settings={async () => ({ saves: true })} />);
+    expect(await screen.findByText(SAVED_NOTICE)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: OPENER_OPTIONS[0] }));
+    await screen.findByText("What happened?");
+    expect(send).toHaveBeenCalledWith(OPENER_OPTIONS[0], undefined, true);
+  });
+
+  it("shows no notice and sends nothing extra when they aren't", async () => {
+    const send = vi.fn().mockResolvedValue({ messages: ["What happened?"], options: [], open: true, chat: "t" });
+    render(<PatternChat send={send} settings={async () => ({ saves: false })} />);
+    fireEvent.click(screen.getByRole("button", { name: OPENER_OPTIONS[0] }));
+    await screen.findByText("What happened?");
+    expect(screen.queryByText(SAVED_NOTICE)).toBeNull();
+    expect(send).toHaveBeenCalledWith(OPENER_OPTIONS[0], undefined, false);
   });
 });

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { OPENER, OPENER_OPTIONS } from "../../api/_lib/pattern/opener";
-import { ChatError, emailFromServer, sendToServer, type Reply, type Send, type SendEmail } from "@/lib/patternApi";
+import { ChatError, emailFromServer, sendToServer, settingsFromServer, type GetSettings, type Reply, type Send, type SendEmail } from "@/lib/patternApi";
 import { loadChat, loadDraft, patternText, saveChat, saveDraft, type Line, type Saved } from "@/lib/savedChat";
 import "./PatternChat.css";
 
@@ -10,7 +10,11 @@ interface Props {
   send?: Send;
   email?: SendEmail;
   save?: (text: string) => void;
+  settings?: GetSettings;
 }
+
+/** Shown above the message box whenever the server saves chats, so they know before they type. */
+export const SAVED_NOTICE = "This chat is saved by Meant2Bae to help us improve it. Leave out anything you'd rather not share, like full names.";
 
 const wait = (ms: number) => new Promise(r => setTimeout(r, ms));
 /** Most replies take 2 to 7 seconds. After this long we say it is still coming. */
@@ -65,9 +69,7 @@ const Keep = ({ text, onSave, onEmail, onAgain, keeps }: { text: string; onSave:
             <button type="submit" disabled={state === "sending"}>{state === "sending" ? "Sending" : "Send"}</button>
           </div>
           <p className="pc-note">
-            {keeps
-              ? "We keep your address and your pattern's name, never your chat."
-              : "We use your address only to send this."}
+            {keeps ? "We keep your address with this chat and your pattern." : "We use your address only to send this."}
           </p>
         </form>
       )}
@@ -77,7 +79,15 @@ const Keep = ({ text, onSave, onEmail, onAgain, keeps }: { text: string; onSave:
   );
 };
 
-const PatternChat = ({ send = sendToServer, email = emailFromServer, save = download }: Props) => {
+const PatternChat = ({ send = sendToServer, email = emailFromServer, save = download, settings = settingsFromServer }: Props) => {
+  const [saves, setSaves] = useState(false);
+  useEffect(() => {
+    let live = true;
+    settings().then(s => live && setSaves(s.saves));
+    return () => {
+      live = false;
+    };
+  }, [settings]);
   const [saved] = useState(loadChat);
   const [lines, setLines] = useState<Line[]>(saved?.lines ?? START);
   const [last, setLast] = useState<Reply | null>(saved?.last ?? null);
@@ -113,7 +123,7 @@ const PatternChat = ({ send = sendToServer, email = emailFromServer, save = down
       setSlow(false);
     };
     try {
-      const reply = await send(said, last?.chat);
+      const reply = await send(said, last?.chat, saves);
       answered();
       saveDraft("");
       const theirs = reply.messages.map((message, i): Line => ({ from: "them", text: message, name: i ? undefined : reply.name }));
@@ -194,7 +204,7 @@ const PatternChat = ({ send = sendToServer, email = emailFromServer, save = down
               key={pattern}
               text={pattern}
               onSave={save}
-              onEmail={last?.canEmail && !over ? to => email(to, last.chat) : undefined}
+              onEmail={last?.canEmail && !over ? to => email(to, last.chat, saves) : undefined}
               keeps={last?.keepsEmail === true}
               onAgain={!open || saved ? again : undefined}
             />
@@ -206,6 +216,7 @@ const PatternChat = ({ send = sendToServer, email = emailFromServer, save = down
         </div>
       </div>
 
+      {saves && (open || busy) && <p className="pc-saved">{SAVED_NOTICE}</p>}
       {(open || busy) && (
         <form
           className="pc-box"

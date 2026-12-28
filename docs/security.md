@@ -14,7 +14,7 @@ country that `collect-metadata` saved, and could rewrite any session's answers o
 | Chat sessions | Visitors could read all rows and edit any row | Visitors can only insert a new session id; no read, edit or delete |
 | Chat messages | Visitors could read all rows | Visitors can only insert user or assistant messages up to 4,000 characters |
 | Final read, answers, completion | Written from the browser | Written by the new `update-session` function (service role); the final read can be written once |
-| Emails from the quiz and the chat | Not collected | Own table, `kindred_compass_emails` (`supabase/kindred_compass_emails.sql`), RLS on, no visitor rules; only the site's `/api/lead` and `/api/pattern` write, with the service role key |
+| Emails, and pattern chats | Not collected | Own tables, `kindred_compass_emails` and `kindred_compass_chats` (`supabase/kindred_compass_emails.sql`), RLS on, no visitor rules; only the site's `/api/lead` and `/api/pattern` write, with the service role key. Chats are saved only after the page tells the visitor so |
 | Visitor metadata | Raw IP saved; city looked up over plain HTTP from ip-api.com | Only device type and user agent; no IP stored, no outside lookup |
 | AI chat input | Any roles and any length passed to Gemini | Only user and assistant turns, 40 messages and 2,000 characters each at most; name and status checked |
 | Bots on the email form | Nothing | Hidden honeypot field, refused by the server |

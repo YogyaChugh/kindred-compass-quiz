@@ -34,7 +34,7 @@ All in `api/_lib/pattern/limits.ts` and enforced by the server.
 | Pattern emails | 2 per chat, 2 a day to one person (name+1@ counts as name@), 6 a day from one internet address, 300 a day in all |
 | Spending, whole site | The daily limit you set on the OpenRouter key. This is the firm ceiling |
 
-There is no database, so how firm each limit is differs:
+The limits don't use a database (saved chats, when switched on, are only written, never read back), so how firm each limit is differs:
 
 - **Firm:** the OpenRouter key's daily limit, the 6 to 10 questions, and the answer length. The chat
   travels signed, so nobody can edit it to get more questions.
@@ -48,11 +48,26 @@ chat then says it's full for today until midnight UTC. A firewall rule (below) s
 
 ## What is kept, and where
 
-The conversation is kept only in the visitor's own browser (`localStorage`, `src/lib/savedChat.ts`),
+The conversation is kept in the visitor's own browser (`localStorage`, `src/lib/savedChat.ts`),
 so they can close the page and carry on for up to 7 days. A chat that turned to someone's safety is
-forgotten straight away. The page sends the conversation with each message, signed so it can't be
-edited, and the server forgets it once it has replied. It is passed through OpenRouter to Claude to
-write the reply. There is no database.
+forgotten there straight away. The page sends the conversation with each message, signed so it can't
+be edited. It is passed through OpenRouter to Claude to write the reply.
+
+When the Supabase settings are in Vercel (`LEAD_STORE=supabase`, see `docs/lead-magnet.md`), the
+chat is also saved by Meant2Bae, in the `kindred_compass_chats` table:
+
+- The page asks the server first (`GET /api/pattern` answers `{ saves }`). If chats are saved, it
+  shows this above the message box before they type: "This chat is saved by Meant2Bae to help us
+  improve it. Leave out anything you'd rather not share, like full names." Only messages sent while
+  that notice showed are saved (`noticed: true`).
+- Each reply saves the chat so far: both sides in order, the latest reply, the pattern, how it
+  stands (in_progress, pattern_given, finished, unclear, ended_insults or support), and when it
+  started and was last updated. An email they give is added to the chat and to the emails table.
+- A message that sets off the safety check is never saved, only that the chat ended there.
+- No IP address, location or device details are saved. The tables are private to the server.
+- A save waits at most 0.8 seconds; a slow or broken database never stops or holds up a reply.
+
+With no settings, nothing is saved and no notice shows.
 
 ## Two rules from the team (23 December)
 
@@ -116,7 +131,7 @@ Once someone has their pattern they can save it as a text file, or have it email
 needed to see it. "Email it to me" appears only when a sender is set up in Vercel:
 `MAIL_PROVIDER=gmail` with `GMAIL_EMAIL` and `GMAIL_APP_PASSWORD`, or `MAIL_PROVIDER=resend` with
 `RESEND_API_KEY` and `MAIL_FROM`. The sender's own Sent folder or log will hold the emails, which
-contain the pattern but no quotes from the chat.
+contain the pattern but no quotes from the chat. When chats are saved, the address is kept too.
 
 ## No made-up answers
 
