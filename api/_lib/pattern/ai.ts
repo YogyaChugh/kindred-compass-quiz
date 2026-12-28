@@ -1,0 +1,37 @@
+import Anthropic from "@anthropic-ai/sdk";
+import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
+import { SYSTEM_PROMPT } from "./rules.js";
+import { SCHEMAS, stageOf, type AiReply } from "./engine.js";
+import { NoAnswer, toMessages, type Ask } from "./turn.js";
+
+const MODEL = "anthropic/claude-haiku-5.5";
+
+/** OpenRouter answers in Anthropic's own format, so Anthropic's library works with it as it is. Null without a key. */
+export function connect(env: Record<string, string | undefined>): Anthropic | null {
+  if (!env.OPENROUTER_API_KEY) return null;
+  return new Anthropic({ timeout: 25_000, maxRetries: 1, apiKey: null, authToken: env.OPENROUTER_API_KEY, baseURL: "https://openrouter.ai/api" });
+}
+
+export function haiku(client: Anthropic): Ask {
+  return async (chat, note) => {
+    const stage = stageOf(chat);
+    const messages = toMessages(chat, note);
+    const directive = messages.pop()!.content;
+    const request = {
+      model: MODEL,
+      max_tokens: 6000,
+      system: [
+        // The rules never change between turns, so after the first call they cost a tenth as much.
+        { type: "text" as const, text: SYSTEM_PROMPT, cache_control: { type: "ephemeral" as const } },
+        { type: "text" as const, text: `THIS TURN\n${directive}` },
+      ],
+      messages: messages as Anthropic.MessageParam[],
+      output_config: { effort: stage === "ask" ? ("low" as const) : ("medium" as const), format: zodOutputFormat(SCHEMAS[stage]) },
+      // OpenRouter's own setting: Anthropic itself first, and another host of the same model only if it's down.
+      provider: { order: ["anthropic"] },
+    } satisfies Anthropic.MessageCreateParamsNonStreaming & { provider: unknown };
+    const res = await client.messages.parse(request);
+    if (res.stop_reason !== "end_turn" || !res.parsed_output) throw new NoAnswer(`stopped: ${res.stop_reason}`);
+    return res.parsed_output as AiReply;
+  };
+}

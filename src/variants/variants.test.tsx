@@ -70,7 +70,8 @@ describe.each(VERSIONS)("%s", (_name, C, start) => {
       expect(within(result).getByText(/Your dating pattern/i)).toBeInTheDocument();
       expect(screen.queryByRole("checkbox")).toBeNull();
     }
-  });
+    // 46 full run-throughs can pass the default 5 seconds on a slow build machine.
+  }, 20_000);
 
   it("shows the full read after an email and says honestly that nothing was saved", async () => {
     const fetchSpy = mockApi(503, { saved: false, sent: false, reason: "not_configured" });

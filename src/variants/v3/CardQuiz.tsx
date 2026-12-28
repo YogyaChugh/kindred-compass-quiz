@@ -14,7 +14,7 @@ import { Honeypot, SomethingWrong, StatusNote } from '@/variants/shared';
 
 const Logo = () => (
   <header className="px-6 sm:px-10 py-5">
-    <Link to="/" aria-label="Meant2Bae, start the quiz" className="inline-block">
+    <Link to="/v3" aria-label="Meant2Bae, start the quiz" className="inline-block">
       <img src="/meant2bae-logo.png" alt="Meant2Bae" width={127} height={20} className="h-5 w-auto sm:h-6" />
     </Link>
   </header>
