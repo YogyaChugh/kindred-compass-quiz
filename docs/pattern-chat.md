@@ -28,7 +28,7 @@ All in `api/_lib/pattern/limits.ts` and enforced by the server.
 | Chats per internet address | 20 a day (`PATTERN_CHATS_PER_ADDRESS`), since phones on one network can share one |
 | Requests per chat | 16 |
 | Coming back to a chat | For 7 days |
-| Pattern emails | 2 per chat, 2 a day to one address, 6 a day from one internet address, 300 a day in all |
+| Pattern emails | 2 per chat, 2 a day to one person (name+1@ counts as name@), 6 a day from one internet address, 300 a day in all |
 | Spending, whole site | The daily limit you set on the OpenRouter key. This is the firm ceiling |
 
 There is no database, so how firm each limit is differs:
@@ -57,7 +57,11 @@ write the reply. There is no database.
 - **Only the person in the chat.** It won't analyse, judge or explain an ex or anyone else. It can
   still ask what the other person did, because that shows what the visitor was reacting to.
 
-Both are instructions to the AI in `api/_lib/pattern/rules.ts`. The server doesn't check for them.
+- **No sides.** It doesn't say who was right or to blame, also when asked to redo the pattern.
+
+These are instructions to the AI in `api/_lib/pattern/rules.ts`. The server sends a reply back once if
+it takes sides in English ("you weren't imagining it"), and leaves out quotes that judge someone else.
+It doesn't check for the rest.
 
 ## When options appear
 
@@ -74,6 +78,11 @@ none and are asked openly. The server allows options only when the person seems 
 Even then: at most 2 questions besides the opener, never two in a row, and none after the pattern apart from
 "Yeah, that's me" and "Not really". Options the AI sends at any other time are dropped. The numbers
 are `maxOptionQuestions` and `shortAnswerWords` in `limits.ts`, and the check is `mayOffer` in `engine.ts`.
+
+## Other languages
+
+The AI answers in the visitor's language and writes the lines and buttons around the pattern in it too.
+If those can't be used, the English ones show. The opening, the page's own buttons and the email stay in English.
 
 ## Saving the pattern
 

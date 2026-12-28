@@ -2,12 +2,12 @@ import Anthropic from "@anthropic-ai/sdk";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GET, handle, type Deps, type View } from "./pattern";
 import { NoAnswer, toMessages, type Ask } from "./_lib/pattern/turn";
-import { mayOffer, saidIt, stageOf, type AiReply, type Chat } from "./_lib/pattern/engine";
+import { check, mayOffer, saidIt, stageOf, trimRead, type ReadReply, type AiReply, type Chat } from "./_lib/pattern/engine";
 import { CAPS, MemoryCounter } from "./_lib/pattern/limits";
 import { connect, haiku } from "./_lib/pattern/ai";
 import { OPENER_OPTIONS } from "./_lib/pattern/opener";
 import type { Mailer } from "./_lib/destinations";
-import { cleanEmail, patternEmail } from "./_lib/pattern/email";
+import { cleanEmail, inboxOf, patternEmail } from "./_lib/pattern/email";
 import { pickSecret } from "./_lib/pattern/token";
 import { SYSTEM_PROMPT } from "./_lib/pattern/rules";
 
@@ -42,6 +42,7 @@ const read = (quotes = ["I just went flat", "she got keen"]): AiReply => ({
     nudge: "Give the next one two more dates.",
     closing: "Nothing is wrong with you.",
     evidence: quotes.map(quote => ({ quote, shows: "It dropped when they got closer." })),
+    lines: { language: "en", because: "", ask: "", yes: "", no: "" },
   },
 });
 
@@ -214,6 +215,37 @@ describe("options", () => {
   });
 });
 
+describe("the read", () => {
+  const chat = { phase: "asking", after: [], turns: ["I went quiet because she was manipulative", "I just let it go", "I stayed up waiting"].map(answer => ({ question: "", options: [], followUp: false, answer })) } as unknown as Chat;
+  const readWith = (over: Partial<ReadReply>): AiReply => ({ people: [], reply: { ...(read(["I just let it go", "I stayed up waiting"]).reply as ReadReply), ...over } });
+
+  it("sends back a read that takes sides", () => {
+    for (const closing of ["You weren’t imagining it back then.", "What happened there wasn't yours to apologise for.", "It wasn't on you.", "Your hunches were right both times."])
+      expect(check(readWith({ closing }), chat).minor.length).toBe(1);
+    expect(check(readWith({ closing: "Going quiet is a habit, and habits can shift." }), chat)).toEqual({ serious: [], minor: [] });
+  });
+
+  it("doesn't quote a verdict on someone else when there are enough other quotes", () => {
+    const quotes = (q: string[]) => trimRead(read(q).reply as ReadReply, chat).evidence.map(e => e.quote);
+    expect(quotes(["she was manipulative", "I just let it go", "I stayed up waiting"])).toEqual(["I just let it go", "I stayed up waiting"]);
+    expect(quotes(["she was manipulative", "I just let it go"])).toEqual(["I just let it go", "she was manipulative"]);
+  });
+
+  it("puts the lines around it in their language, and falls back to English", async () => {
+    const es = { language: "es", because: "Lo pensé cuando dijiste {1} y {2}.", ask: "¿Te suena?", yes: "Sí, soy yo", no: "No mucho" };
+    const playWith = async (lines: ReadReply["lines"]) => {
+      const a = read();
+      return (await play(deps({ ask: async c => (stageOf(c) === "ask" ? ask(c.turns.length + 1) : { ...a, reply: { ...(a.reply as ReadReply), lines } }) }))).view!;
+    };
+    const spanish = await playWith(es);
+    expect(spanish.messages[1]).toBe("Lo pensé cuando dijiste “I just went flat” y “she got keen”.");
+    expect([spanish.messages[3], ...spanish.options]).toEqual(["¿Te suena?", "Sí, soy yo", "No mucho"]);
+    const broken = await playWith({ ...es, because: "Lo pensé." });
+    expect(broken.messages[1]).toContain("What made me think that was when you said");
+    expect(broken.options).toEqual(["Yeah, that's me", "Not really"]);
+  });
+});
+
 describe("rate limits", () => {
   it("gives one visitor three chats a day, then more tomorrow", async () => {
     const day = Date.UTC(2026, 11, 24, 12);
@@ -299,6 +331,15 @@ describe("emailing the pattern", () => {
     const codes: number[] = [];
     for (let i = 0; i < 3; i++) codes.push((await post({ chat: (await play(d)).view!.chat, email: "a@b.co" }, d)).status);
     expect(codes).toEqual([200, 200, 429]);
+  });
+
+  it("counts name+anything and Gmail dots as the same person", async () => {
+    const { sent, d } = setup();
+    const codes: number[] = [];
+    for (const to of ["sam@example.com", "sam+1@example.com", "sam+2@example.com"]) codes.push((await post({ chat: (await play(d)).view!.chat, email: to }, d)).status);
+    expect(codes).toEqual([200, 200, 429]);
+    expect(sent.map(s => s.to)).toEqual(["sam@example.com", "sam+1@example.com"]);
+    expect(["s.am+x@gmail.com", "sam@googlemail.com", "s.am@example.com", "+1@example.com"].map(inboxOf)).toEqual(["sam@gmail.com", "sam@gmail.com", "s.am@example.com", "+1@example.com"]);
   });
 
   it("says so when sending fails, without logging the address", async () => {

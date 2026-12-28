@@ -5,7 +5,7 @@ import { applyReply, hear, newChat, nextReply, type Ask, type Said } from "./_li
 import { soundsUnsafe, SUPPORT_TEXT, type Chat } from "./_lib/pattern/engine.js";
 import { CAPS, EMAIL_CAPS, MemoryCounter, rateLimits } from "./_lib/pattern/limits.js";
 import { pickMailer, type Mailer } from "./_lib/destinations.js";
-import { cleanEmail, patternEmail } from "./_lib/pattern/email.js";
+import { cleanEmail, inboxOf, patternEmail } from "./_lib/pattern/email.js";
 import { fingerprint, open, pickSecret, seal } from "./_lib/pattern/token.js";
 
 /**
@@ -99,7 +99,7 @@ export async function handle(request: Request, deps: Deps): Promise<Response> {
       if (!email) throw new Stop(400, "bad_email");
       const caps: [string, number][] = [
         [`pattern:mail:chat:${chat.id}`, EMAIL_CAPS.perChat],
-        [`pattern:mail:to:${fingerprint(email, secret)}:${today}`, EMAIL_CAPS.perRecipientPerDay],
+        [`pattern:mail:to:${fingerprint(inboxOf(email), secret)}:${today}`, EMAIL_CAPS.perRecipientPerDay],
         [`pattern:mail:from:${fingerprint(addressOf(request), secret)}:${today}`, EMAIL_CAPS.perAddressPerDay],
         [`pattern:mail:${today}`, EMAIL_CAPS.siteWidePerDay],
       ];

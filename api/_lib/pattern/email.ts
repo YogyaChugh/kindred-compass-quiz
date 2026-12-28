@@ -5,6 +5,19 @@ export function cleanEmail(v: unknown): string | null {
   return email.length <= 254 && /^[^\s@<>"',;:()[\]\\]+@[^\s@<>"',;:()[\]\\]+\.[^\s@<>"',;:()[\]\\.]{2,}$/.test(email) ? email : null;
 }
 
+/**
+ * One inbox, one count. name+anything@ reaches name@ at most providers, and Gmail ignores dots.
+ * Only for counting: the email itself goes to the address as typed.
+ */
+export function inboxOf(email: string): string {
+  const at = email.lastIndexOf("@");
+  let name = email.slice(0, at).replace(/(?!^)\+.*$/, "");
+  let host = email.slice(at + 1);
+  if (host === "googlemail.com") host = "gmail.com";
+  if (host === "gmail.com") name = name.replace(/\./g, "");
+  return `${name}@${host}`;
+}
+
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 /** Only the pattern the AI wrote. No quotes and nothing else from the chat. */

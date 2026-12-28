@@ -18,6 +18,8 @@ const Read = z.object({
   nudge: z.string(),
   closing: z.string(),
   evidence: z.array(z.object({ quote: z.string(), shows: z.string() })),
+  /** The fixed lines around the read, in the visitor's language. English uses our own (see linesOf). */
+  lines: z.object({ language: z.string(), because: z.string(), ask: z.string(), yes: z.string(), no: z.string() }),
 });
 /** Talking about the read after it has been given. */
 const Talk = z.object({ kind: z.literal("talk"), text: z.string() });
@@ -141,6 +143,29 @@ export function saidIt(quote: string, chat: Chat): boolean {
 
 const BANNED = /\b(journey|you deserve|that's valid|leagues?|anxious attachment|avoidant|attachment style|trauma|narcissis\w*)\b/i;
 
+/** Saying who was right or to blame. We only heard one side. */
+const TAKES_SIDES =
+  /\b(wasn't|isn't|weren't|aren't|not) (yours to|your fault|on you|your (job|doing|responsibility))\b|\bthat weren't yours\b|\byou weren't (imagining|wrong|crazy|paranoid|overreacting)\b|\byou were right\b|\b(gut|hunch(es)?|instincts?|radar)('s| is| was| were) (right|working|spot on|onto something)\b/i;
+/** A verdict on someone. As a quote it would read as ours. */
+const VERDICT = /\b(manipulat\w*|controlling|toxic|abus\w*|gasl\w*|narcissis\w*|psycho\w*|liar|selfish|cruel|evil)\b/i;
+const NO_SIDES = "Don't say who was right, wrong or to blame, even kindly. Stay with what this person does, as a maybe.";
+const straight = (s: string) => s.replace(/[‘’]/g, "'");
+
+/** Our lines in English, and as a fallback when the AI's aren't usable. */
+export const ENGLISH = {
+  because: "What made me think that was when you said {1} and {2}.",
+  ask: "Does that sound like you?",
+  yes: "Yeah, that's me",
+  no: "Not really",
+};
+export function linesOf(read: ReadReply): typeof ENGLISH {
+  const l = read.lines;
+  if (!l || /^en/i.test(l.language.trim())) return ENGLISH;
+  const all = [l.because, l.ask, l.yes, l.no];
+  const usable = all.every(s => s.trim() && s.length <= 120) && l.because.split("{1}").length === 2 && l.because.split("{2}").length === 2;
+  return usable ? { because: l.because.trim(), ask: l.ask.trim(), yes: l.yes.trim(), no: l.no.trim() } : ENGLISH;
+}
+
 export interface Problems {
   /** Never shown to anyone: the reply is thrown away if these remain. */
   serious: string[];
@@ -168,20 +193,25 @@ export function check(ai: AiReply, chat: Chat): Problems {
     if (made.length) minor.push(`These quotes are not something they typed, copy their exact words: ${made.map(e => `"${e.quote}"`).join(", ")}`);
     if (r.evidence.length - made.length < CAPS.minEvidence) serious.push(`Give at least ${CAPS.minEvidence} quotes copied word for word from their answers.`);
     if (BANNED.test(body.join(" "))) serious.push("Don't use words your rules ban, or clinical terms.");
+    if (TAKES_SIDES.test(straight(body.join(" ")))) minor.push(NO_SIDES);
+    if (r.lines && !/^en/i.test(r.lines.language.trim()) && linesOf(r) === ENGLISH) minor.push("Write all of lines in their language, with {1} and {2} once each in because.");
   }
   if (r.kind === "talk") {
     if (!r.text.trim() || r.text.length > 500) serious.push("Reply in one or two short sentences.");
     if (BANNED.test(r.text)) minor.push("Don't use words your rules ban, or clinical terms.");
+    if (TAKES_SIDES.test(straight(r.text))) minor.push(NO_SIDES);
   }
   if (r.kind === "support" && !r.text.trim()) serious.push("Write something caring.");
   return { serious, minor };
 }
 
-/** Only quotes they really said survive, whatever the AI sent. */
-export const trimRead = (read: ReadReply, chat: Chat): ReadReply => ({
-  ...read,
-  evidence: read.evidence.filter(e => saidIt(e.quote, chat)).slice(0, 4),
-});
+/** Only quotes they really said survive, whatever the AI sent. Ones that pass a verdict on someone go last, or out if there are enough without them. */
+export const trimRead = (read: ReadReply, chat: Chat): ReadReply => {
+  const said = read.evidence.filter(e => saidIt(e.quote, chat));
+  const plain = said.filter(e => !VERDICT.test(e.quote));
+  const evidence = plain.length >= CAPS.minEvidence ? plain : [...plain, ...said.filter(e => VERDICT.test(e.quote))];
+  return { ...read, evidence: evidence.slice(0, 4) };
+};
 
 /** A plain safety net that doesn't depend on the AI noticing. */
 export const soundsUnsafe = (text: string) =>

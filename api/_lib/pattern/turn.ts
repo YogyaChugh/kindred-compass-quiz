@@ -1,5 +1,5 @@
 import { CAPS } from "./limits.js";
-import { check, directive, mayOffer, trimRead, type AiReply, type Chat, type ReadReply } from "./engine.js";
+import { check, directive, linesOf, mayOffer, trimRead, type AiReply, type Chat, type ReadReply } from "./engine.js";
 import { OPENER, OPENER_OPTIONS } from "./opener.js";
 
 /** One turn of the chat, whichever way the AI is reached. Nothing here needs a server. */
@@ -69,12 +69,12 @@ export interface Said {
 
 const quoted = (e: { quote: string }) => `“${e.quote.trim().replace(/[.,!?]+$/, "")}”`;
 
-const readMessages = (r: ReadReply) => [
-  `${r.mirror.trim()} ${r.insight.trim()}`,
-  `What made me think that was when you said ${r.evidence.slice(0, 2).map(quoted).join(" and ")}.`,
-  `${r.nudge.trim()} ${r.closing.trim()}`,
-  "Does that sound like you?",
-];
+const readMessages = (r: ReadReply) => {
+  const [first, second] = r.evidence.map(quoted);
+  // Functions, because a "$" in someone's words means something to replace().
+  const because = linesOf(r).because.replace(/\{([12])\}/g, (_, n) => (n === "1" ? first : second));
+  return [`${r.mirror.trim()} ${r.insight.trim()}`, because, `${r.nudge.trim()} ${r.closing.trim()}`, linesOf(r).ask];
+};
 
 export const newChat = (id: string, startedAt: number): Chat => ({
   id,
@@ -118,7 +118,7 @@ export function applyReply(chat: Chat, ai: AiReply): Said {
       chat.sent = sent;
       chat.phase = "after";
     }
-    return { messages, name: chat.read.name.trim(), options: open ? ["Yeah, that's me", "Not really"] : [], open };
+    return { messages, name: chat.read.name.trim(), options: open ? [linesOf(chat.read).yes, linesOf(chat.read).no] : [], open };
   }
   if (r.kind === "talk") {
     latest.reply = r.text.trim();
