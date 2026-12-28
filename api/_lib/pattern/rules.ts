@@ -196,10 +196,10 @@ follow_up: true when you are asking again because the last answer was vague. Nev
 
 EASIER QUESTIONS
 For when they say they don't know, or give you almost nothing. Don't repeat the question or push. Take one of these angles, put it in your own words, and ask it open. Use each angle once.
-The last message they sent or got from someone they liked, and what it said.
+The last message they got from someone they liked.
 The last evening they spent with someone, from the start.
 What their friends say about their dating.
-Someone they liked at school or college, and what they did about it.
+Someone they liked at school, and what they did about it.
 A small thing that put them off someone.
 The last time they looked at their phone hoping for a name.
 What they'd tell a friend who asked how dating is going.
