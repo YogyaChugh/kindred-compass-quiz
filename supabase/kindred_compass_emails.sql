@@ -24,7 +24,7 @@ alter table public.kindred_compass_emails add column if not exists last_chat_id 
 
 -- One row per pattern chat, saved as it goes, only after the page told the visitor so.
 -- messages: both sides in order, as [{"from": "meant2bae" | "visitor", "text": "..."}].
--- A message that set off the safety check is never saved; status says the chat ended there.
+-- A chat that ended on the safety check is saved too, with status 'support'.
 create table if not exists public.kindred_compass_chats (
   id uuid primary key,
   started_at timestamptz not null default now(),

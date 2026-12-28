@@ -10,6 +10,7 @@ import type { Mailer, Store } from "./_lib/destinations";
 import { cleanEmail, inboxOf, patternEmail } from "./_lib/pattern/email";
 import { pickSecret } from "./_lib/pattern/token";
 import { SYSTEM_PROMPT } from "./_lib/pattern/rules";
+import { SUPPORT_TEXT } from "./_lib/pattern/engine";
 
 const SECRET = "s".repeat(40);
 const ANSWER = "She got keen and I just went flat";
@@ -535,14 +536,29 @@ describe("saving the chat", () => {
     expect((await (await post({ ...START, noticed: true })).json()).messages.length).toBeGreaterThan(0);
   });
 
-  it("never saves a message that sets off the safety check, only that the chat ended there", async () => {
+  it("saves a chat that ends on the safety check, with that message and the help reply, and still shows the same help", async () => {
     const { chats, store } = recorder();
     const say = noticed(deps({ store }));
     const q = await say(START);
-    await say({ chat: q.chat, text: "honestly I want to die" });
+    const view = await say({ chat: q.chat, text: "honestly I want to die" });
+    expect(view).toMatchObject({ messages: [SUPPORT_TEXT], support: true, open: false });
+    const [row] = Object.values(chats);
+    const lines = row.lines as { from: string; text: string }[];
+    expect(row.status).toBe("support");
+    expect(lines.slice(-2)).toEqual([{ from: "visitor", text: "honestly I want to die" }, { from: "meant2bae", text: SUPPORT_TEXT }]);
+    expect(lines[1]).toEqual({ from: "visitor", text: START.text });
+  });
+
+  it("saves the AI's own help reply with the chat too", async () => {
+    const { chats, store } = recorder();
+    const help = { kind: "support" as const, text: "Please reach out to someone you trust right now." };
+    const d = deps({ store, ask: async chat => (chat.turns.length > 2 ? ({ people: [], insult_to: "nobody", reply: help } as AiReply) : obedient(chat)) });
+    const say = noticed(d);
+    let view = await say(START);
+    while (!view.support && view.chat) view = await say({ chat: view.chat, text: ANSWER });
     const [row] = Object.values(chats);
     expect(row.status).toBe("support");
-    expect(JSON.stringify(row)).not.toContain("want to die");
+    expect((row.lines as { text: string }[]).at(-1)!.text).toBe(help.text);
   });
 
   it("links the email to the chat, and a slow or broken database doesn't hold up a reply", async () => {

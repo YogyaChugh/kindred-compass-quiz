@@ -18,8 +18,8 @@ import { quietly, statusOf, transcriptOf } from "./_lib/pattern/record.js";
  * `chat` is the signed token from the previous reply. Every reply is a View.
  *
  * With a store set and `noticed: true` (the page showed that the chat is saved), each reply
- * also saves the chat so far. A message that sets off the safety check is never saved, only
- * that the chat ended there. GET says whether chats are saved, so the page can say so first.
+ * also saves the chat so far, including a chat that ends on the safety check (status
+ * "support"). GET says whether chats are saved, so the page can say so first.
  */
 
 /** Longest a reply waits for a save. Replies take 2 to 7 seconds; a save usually well under one. */
@@ -156,8 +156,10 @@ export async function handle(request: Request, deps: Deps): Promise<Response> {
     if (now() - chat.startedAt > CAPS.chatDays * DAY * 1000) throw new Stop(410, "chat_expired");
     if (!hear(chat, text)) throw new Stop(400, "bad_chat");
     if (soundsUnsafe(text)) {
-      // Only that it ended here. The message itself is never saved.
-      if (keep) await quietly(store!.saveChat({ id: chat.id, startedAt: chat.startedAt, status: "support" }), SAVE_WAIT_MS, "the chat");
+      if (keep) {
+        const record = { id: chat.id, startedAt: chat.startedAt, lines: [...transcriptOf(chat), { from: "meant2bae" as const, text: SUPPORT_TEXT }], lastReply: SUPPORT_TEXT, status: "support" };
+        await quietly(store!.saveChat(record), SAVE_WAIT_MS, "the chat");
+      }
       return json({ messages: [SUPPORT_TEXT], options: [], support: true, open: false } satisfies View);
     }
 
@@ -166,17 +168,17 @@ export async function handle(request: Request, deps: Deps): Promise<Response> {
       if (counter.add(`pattern:chat:${chat.id}`, CAPS.chatDays * DAY) > CAPS.maxTurnsPerChat) throw new Stop(429, "chat_used_up");
       const said = applyReply(chat, await nextReply(chat, ask));
       if (keep) {
-        const record = said.support
-          ? { id: chat.id, startedAt: chat.startedAt, status: "support" }
-          : {
-              id: chat.id,
-              startedAt: chat.startedAt,
-              lines: transcriptOf(chat),
-              lastReply: said.messages.join("\n"),
-              patternName: chat.read?.name.trim() ?? null,
-              pattern: chat.read ?? null,
-              status: statusOf(chat, said),
-            };
+        // The help reply isn't kept in the chat state, so it's added here.
+        const lines = said.support ? [...transcriptOf(chat), ...said.messages.map(text => ({ from: "meant2bae" as const, text }))] : transcriptOf(chat);
+        const record = {
+          id: chat.id,
+          startedAt: chat.startedAt,
+          lines,
+          lastReply: said.messages.join("\n"),
+          patternName: chat.read?.name.trim() ?? null,
+          pattern: chat.read ?? null,
+          status: statusOf(chat, said),
+        };
         await quietly(store!.saveChat(record), SAVE_WAIT_MS, "the chat");
       }
       const view: View = said.support ? said : { ...said, chat: seal(chat, secret), ...(chat.read && deps.mailer ? { canEmail: true, ...(deps.store ? { keepsEmail: true } : {}) } : {}) };

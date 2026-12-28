@@ -63,7 +63,8 @@ chat is also saved by Meant2Bae, in the `kindred_compass_chats` table:
 - Each reply saves the chat so far: both sides in order, the latest reply, the pattern, how it
   stands (in_progress, pattern_given, finished, unclear, ended_insults or support), and when it
   started and was last updated. An email they give is added to the chat and to the emails table.
-- A message that sets off the safety check is never saved, only that the chat ended there.
+- A chat that ends on the safety check is saved too, with that message and the help reply, as
+  status "support". What the visitor sees doesn't change.
 - No IP address, location or device details are saved. The tables are private to the server.
 - A save waits at most 0.8 seconds; a slow or broken database never stops or holds up a reply.
 
