@@ -28,6 +28,8 @@ All in `api/_lib/pattern/limits.ts` and enforced by the server.
 | Chats per visitor | 3 a day (`PATTERN_CHATS_PER_DAY`) |
 | Chats per internet address | 20 a day (`PATTERN_CHATS_PER_ADDRESS`), since phones on one network can share one |
 | Requests per chat | 16 |
+| Waiting for a reply | 32 seconds at most, a second try included. The page says so after 8 seconds and stops waiting at 40 |
+| Insults aimed at the chat | One warning, then the chat ends (see below) |
 | Coming back to a chat | For 7 days |
 | Pattern emails | 2 per chat, 2 a day to one person (name+1@ counts as name@), 6 a day from one internet address, 300 a day in all |
 | Spending, whole site | The daily limit you set on the OpenRouter key. This is the firm ceiling |
@@ -57,12 +59,32 @@ write the reply. There is no database.
 - **Always a maybe.** The pattern and the reason behind it are worded as a guess, never as a diagnosis.
 - **Only the person in the chat.** It won't analyse, judge or explain an ex or anyone else. It can
   still ask what the other person did, because that shows what the visitor was reacting to.
-
 - **No sides.** It doesn't say who was right or to blame, also when asked to redo the pattern.
 
 These are instructions to the AI in `api/_lib/pattern/rules.ts`. The server sends a reply back once if
 it takes sides in English ("you weren't imagining it"), and leaves out quotes that judge someone else.
 It doesn't check for the rest.
+
+## Insults
+
+- **Aimed at the chat:** the first one gets a calm request to stop, and the chat carries on. The next one
+  ends the chat politely, with the New chat button.
+- **Aimed at an ex, or just swearing:** part of the story. It never gets a warning and never ends the chat.
+
+The AI decides who an insult is for, from the whole chat and in any language. There is no list of swear words.
+The server counts the warning and ends the chat, and only counts an insult the AI puts down as aimed at the
+chat (`insult_to` in `engine.ts`). The safety word check runs before any of this and is unchanged.
+
+## How long a reply takes
+
+Most take 2 to 7 seconds. Two things can make one longer: the AI company being slow, and the server sending a
+reply back because it broke a rule. A stuck attempt is dropped after 10 seconds (15 for the pattern) and
+started again, and everything together gets 32 seconds. Two slips are fixed on the spot instead of being sent back:
+a second question in one message is cut, and a made-up quote is dropped when two real ones are left.
+
+After 8 seconds the page says it's still thinking. If a reply never comes, what they typed goes back in the
+box, and it is there again if they reload the page while waiting. Vercel's logs have one line for each reply
+with the time it took and whether it was sent back, never what anyone said.
 
 ## Options only at the start
 
@@ -98,7 +120,7 @@ contain the pattern but no quotes from the chat.
 
 ## No made-up answers
 
-If the AI breaks a rule it gets one more try. If it still can't back its read with real quotes,
+If the AI breaks a rule it gets one more try, if there is time left. If it still can't back its read with real quotes,
 or the AI can't be reached, the page says so. There is no canned result to fall back on.
 
 If someone mentions suicide or self-harm the pattern check stops and they are pointed to help.

@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
-import { render, screen, fireEvent, cleanup } from "@testing-library/react";
+import { act, render, screen, fireEvent, cleanup } from "@testing-library/react";
 import PatternChat from "./PatternChat";
 import { saveChat } from "@/lib/savedChat";
 import { OPENER_OPTIONS } from "../../api/_lib/pattern/opener";
@@ -9,6 +9,7 @@ Element.prototype.scrollIntoView = () => {};
 beforeEach(() => {
   cleanup();
   localStorage.clear();
+  sessionStorage.clear();
 });
 
 describe("the opening topics", () => {
@@ -37,4 +38,45 @@ it("doesn't bring back options from a chat saved earlier", () => {
   render(<PatternChat send={vi.fn()} />);
   expect(screen.getByText("Who went quiet first?")).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "them" })).toBeNull();
+});
+
+describe("a slow reply", () => {
+  const type = (text: string) => {
+    fireEvent.change(screen.getByLabelText("Message"), { target: { value: text } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+  };
+  const box = () => screen.getByLabelText("Message") as HTMLTextAreaElement;
+
+  it("says it's still coming, then puts back what they typed if it never does", async () => {
+    vi.useFakeTimers();
+    try {
+      let fail = (_: Error) => {};
+      render(<PatternChat send={() => new Promise((_, no) => { fail = no; })} />);
+      type("she just left");
+      expect(screen.queryByText(/Still thinking/)).toBeNull();
+      act(() => { vi.advanceTimersByTime(8000); });
+      expect(screen.getByText(/Still thinking/)).toBeInTheDocument();
+      fireEvent.change(box(), { target: { value: "hello?" } });
+      await act(async () => fail(new Error("That took too long, so I stopped waiting. Send it again.")));
+      expect(screen.queryByText(/Still thinking/)).toBeNull();
+      expect(screen.getByRole("alert")).toHaveTextContent("Send it again");
+      expect(box().value).toBe("she just left hello?");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps the message when they reload while waiting, and forgets it once it's answered", async () => {
+    render(<PatternChat send={() => new Promise(() => {})} />);
+    type("she just left");
+    cleanup();
+    const send = vi.fn().mockResolvedValue({ messages: ["What happened?"], options: [], open: true, chat: "t" });
+    render(<PatternChat send={send} />);
+    expect(box().value).toBe("she just left");
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await screen.findByText("What happened?");
+    cleanup();
+    render(<PatternChat send={send} />);
+    expect(box().value).toBe("");
+  });
 });

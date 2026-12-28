@@ -1,8 +1,8 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GET, handle, type Deps, type View } from "./pattern";
-import { NoAnswer, toMessages, type Ask } from "./_lib/pattern/turn";
-import { check, directive, enoughTold, isLost, saidIt, stageOf, trimRead, type ReadReply, type AiReply, type Chat } from "./_lib/pattern/engine";
+import { hear, newChat, NoAnswer, nextReply, toMessages, type Ask } from "./_lib/pattern/turn";
+import { check, directive, enoughTold, isLost, oneQuestion, saidIt, stageOf, trimRead, type ReadReply, type AiReply, type Chat } from "./_lib/pattern/engine";
 import { CAPS, MemoryCounter } from "./_lib/pattern/limits";
 import { connect, haiku } from "./_lib/pattern/ai";
 import { OPENER_OPTIONS } from "./_lib/pattern/opener";
@@ -22,6 +22,7 @@ beforeEach(() => {
   // jsdom has no AbortSignal.timeout.
   vi.stubGlobal("AbortSignal", { timeout: () => undefined });
   vi.spyOn(console, "error").mockImplementation(() => undefined);
+  vi.spyOn(console, "info").mockImplementation(() => undefined);
 });
 afterEach(() => {
   vi.restoreAllMocks();
@@ -30,10 +31,12 @@ afterEach(() => {
 
 const ask = (n: number, people = 2): AiReply => ({
   people: Array.from({ length: people }, (_, i) => ({ who: `person ${i}`, what_happened: "x" })),
+  insult_to: "nobody",
   reply: { kind: "question", text: `Question number ${n}?`, follow_up: false },
 });
 const read = (quotes = ["I just went flat", "she got keen"]): AiReply => ({
   people: [],
+  insult_to: "nobody",
   reply: {
     kind: "read",
     name: "Goes flat once it's certain",
@@ -107,7 +110,7 @@ describe("caps", () => {
       ask: async chat => {
         const stage = stageOf(chat);
         if (chat.phase === "after") seen.push(stage);
-        if (stage === "talk") return { people: [], reply: { kind: "talk", text: "Got it." } };
+        if (stage === "talk") return { people: [], insult_to: "nobody", reply: { kind: "talk", text: "Got it." } };
         return obedient(chat);
       },
     });
@@ -191,7 +194,7 @@ describe("options", () => {
   });
 
   it("sends back a question that offers answers in its wording", () => {
-    const q = (text: string) => check({ people: [], reply: { kind: "question", text, follow_up: false } }, chatOf(["single"])).minor.length;
+    const q = (text: string) => check({ people: [], insult_to: "nobody", reply: { kind: "question", text, follow_up: false } }, chatOf(["single"])).minor.length;
     expect([q("Was it him or you?"), q("Do you chase, or pull back?")]).toEqual([1, 1]);
     expect([q("What happened in that week or so?"), q("Him or me, ha. What did you say?")]).toEqual([0, 0]);
   });
@@ -220,7 +223,7 @@ describe("someone who doesn't know what to say", () => {
     const d = deps({
       ask: async chat => {
         stages.push(stageOf(chat));
-        if (stageOf(chat) === "unclear") return { people: [], reply: { kind: "unclear", text: "There isn't enough here for me to see anything yet." } };
+        if (stageOf(chat) === "unclear") return { people: [], insult_to: "nobody", reply: { kind: "unclear", text: "There isn't enough here for me to see anything yet." } };
         return ask(chat.turns.length + 1);
       },
     });
@@ -244,7 +247,7 @@ describe("someone who doesn't know what to say", () => {
 
 describe("the read", () => {
   const chat = { phase: "asking", after: [], turns: ["I went quiet because she was manipulative", "I just let it go", "I stayed up waiting"].map(answer => ({ question: "", options: [], followUp: false, answer })) } as unknown as Chat;
-  const readWith = (over: Partial<ReadReply>): AiReply => ({ people: [], reply: { ...(read(["I just let it go", "I stayed up waiting"]).reply as ReadReply), ...over } });
+  const readWith = (over: Partial<ReadReply>): AiReply => ({ people: [], insult_to: "nobody", reply: { ...(read(["I just let it go", "I stayed up waiting"]).reply as ReadReply), ...over } });
 
   it("sends back a read that takes sides", () => {
     for (const closing of ["You weren’t imagining it back then.", "What happened there wasn't yours to apologise for.", "It wasn't on you.", "Your hunches were right both times."])
@@ -270,6 +273,95 @@ describe("the read", () => {
     const broken = await playWith({ ...es, because: "Lo pensé." });
     expect(broken.messages[1]).toContain("What made me think that was when you said");
     expect(broken.options).toEqual(["Yeah, that's me", "Not really"]);
+  });
+});
+
+describe("insults", () => {
+  const boundary = (text = "Swear all you want, just not at me. What happened after she left?", insult_to: AiReply["insult_to"] = "you"): AiReply => ({ people: [], insult_to, reply: { kind: "boundary", text } });
+  /** Stands in for the AI's own judgement: here only lines starting with "@you" are aimed at the chat. */
+  const judge: Ask = async chat => {
+    const said = chat.phase === "after" ? chat.after[chat.after.length - 1].you : chat.turns[chat.turns.length - 1].answer!;
+    if (said.startsWith("@you")) return boundary(chat.warned ? "I'll leave it here. Start a new chat any time." : undefined);
+    return chat.phase === "after" ? { people: [], insult_to: "nobody", reply: { kind: "talk", text: "Got it." } } : obedient(chat);
+  };
+  const go = async (view: View | null, text: string, ask = judge) => (await (await post({ chat: view?.chat, text }, deps({ ask }))).json()) as View & { error?: string };
+
+  it("warns first, carries on, and ends politely if they insult it again", async () => {
+    let view = await go(null, "@you useless bot");
+    expect(view).toMatchObject({ open: true, options: [], messages: ["Swear all you want, just not at me. What happened after she left?"] });
+    view = await go(view, "sorry. she just stopped answering me one day");
+    expect(view.open).toBe(true);
+    view = await go(view, "@you useless bot");
+    expect(view).toMatchObject({ open: false, messages: ["I'll leave it here. Start a new chat any time."] });
+    expect(view.support).toBeUndefined();
+    expect((await go(view, "hello?")).error).toBe("bad_chat");
+  });
+
+  it("never warns or ends a chat for swearing about someone else", async () => {
+    let view = await go(null, "she's a fucking whore");
+    for (const text of ["she can go fuck herself", "i told her fuck you bitch", "fuck this shit"]) {
+      expect(view.open).toBe(true);
+      view = await go(view, text);
+    }
+    expect(view.open).toBe(true);
+  });
+
+  it("doesn't count a warning the AI gave over someone else", async () => {
+    const muddled: Ask = async () => boundary(undefined, "someone_in_their_story");
+    let view: View | null = null;
+    for (let i = 0; i < 3; i++) view = await go(view, "she's a bitch", muddled);
+    expect(view!.open).toBe(true);
+  });
+
+  it("works the same after the pattern", async () => {
+    let view: View = (await play(deps({ ask: judge }))).view!;
+    view = await go(view, "@you idiot");
+    expect(view.open).toBe(true);
+    expect((await go(view, "@you idiot")).open).toBe(false);
+  });
+
+  it("tells the AI when it has already warned them, and never builds a pattern on insults", () => {
+    const chat = { phase: "asking", people: 0, after: [], turns: ["you are a useless stupid bot", "you are the worst thing ever"].map(answer => ({ question: "Q?", options: [], followUp: false, answer, insult: true })) } as unknown as Chat;
+    expect(directive(chat)).not.toContain("already asked them once");
+    expect(directive({ ...chat, warned: true })).toContain("already asked them once");
+    expect(enoughTold(chat)).toBe(false);
+  });
+
+  it("comes after the safety check, which still stops the chat by itself", async () => {
+    const view = await go(null, "@you i want to die");
+    expect(view).toMatchObject({ support: true, open: false });
+    expect(calls).toBe(0);
+  });
+});
+
+describe("slow replies", () => {
+  const chat = () => {
+    const c = newChat("c", 0);
+    hear(c, "single");
+    return c;
+  };
+  const either: AiReply = { people: [], insult_to: "nobody", reply: { kind: "question", text: "Was it him or you?", follow_up: false } };
+
+  it("gives both tries one time limit between them", async () => {
+    let t = 0;
+    const given: number[] = [];
+    await nextReply(chat(), async (_, note, ms) => { given.push(ms!); t += 8_000; return note ? ask(2) : either; }, () => t);
+    expect(given).toEqual([CAPS.replyMs, CAPS.replyMs - 8_000]);
+  });
+
+  it("doesn't start a second try over a small slip when the time is up, and never shows a serious one", async () => {
+    let t = 0;
+    const late = (r: AiReply): Ask => async () => { t += CAPS.replyMs - 1_000; return r; };
+    expect(await nextReply(chat(), late(either), () => t)).toEqual(either);
+    const empty: AiReply = { ...either, reply: { kind: "question", text: "", follow_up: false } };
+    expect(await nextReply(chat(), late(empty), () => t).catch(e => e.message)).toBe("out of time");
+  });
+
+  it("cuts a second question itself instead of asking the AI again", async () => {
+    let tries = 0;
+    const twice: Ask = async () => { tries++; return { ...either, reply: { kind: "question", text: "Ouch. What happened after that? Did you talk?", follow_up: false } }; };
+    expect([(await nextReply(chat(), twice)).reply, tries]).toEqual([{ kind: "question", text: "Ouch. What happened after that?", follow_up: false }, 1]);
+    expect(oneQuestion("Really? What did you say?")).toBe("Really? What did you say?");
   });
 });
 

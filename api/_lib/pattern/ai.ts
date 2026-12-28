@@ -1,6 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { SYSTEM_PROMPT } from "./rules.js";
+import { CAPS } from "./limits.js";
 import { SCHEMAS, stageOf, type AiReply } from "./engine.js";
 import { NoAnswer, toMessages, type Ask } from "./turn.js";
 
@@ -9,11 +10,11 @@ const MODEL = "anthropic/claude-haiku-5.5";
 /** OpenRouter answers in Anthropic's own format, so Anthropic's library works with it as it is. Null without a key. */
 export function connect(env: Record<string, string | undefined>): Anthropic | null {
   if (!env.OPENROUTER_API_KEY) return null;
-  return new Anthropic({ timeout: 25_000, maxRetries: 1, apiKey: null, authToken: env.OPENROUTER_API_KEY, baseURL: "https://openrouter.ai/api" });
+  return new Anthropic({ maxRetries: 1, apiKey: null, authToken: env.OPENROUTER_API_KEY, baseURL: "https://openrouter.ai/api" });
 }
 
 export function haiku(client: Anthropic): Ask {
-  return async (chat, note) => {
+  return async (chat, note, ms = CAPS.replyMs) => {
     const stage = stageOf(chat);
     const messages = toMessages(chat, note);
     const directive = messages.pop()!.content;
@@ -30,7 +31,9 @@ export function haiku(client: Anthropic): Ask {
       // OpenRouter's own setting: Anthropic itself first, and another host of the same model only if it's down.
       provider: { order: ["anthropic"] },
     } satisfies Anthropic.MessageCreateParamsNonStreaming & { provider: unknown };
-    const res = await client.messages.parse(request);
+    // A stuck attempt is dropped and started again, and nothing runs past the time this reply has left.
+    const attempt = stage === "ask" || stage === "talk" || stage === "unclear" ? CAPS.attemptMs : CAPS.readAttemptMs;
+    const res = await client.messages.parse(request, { timeout: Math.min(attempt, ms), signal: AbortSignal.timeout(ms) });
     if (res.stop_reason !== "end_turn" || !res.parsed_output) throw new NoAnswer(`stopped: ${res.stop_reason}`);
     return res.parsed_output as AiReply;
   };

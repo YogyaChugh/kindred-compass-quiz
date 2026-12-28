@@ -1,5 +1,5 @@
 import { CAPS } from "./limits.js";
-import { check, directive, linesOf, trimRead, type AiReply, type Chat, type ReadReply } from "./engine.js";
+import { check, directive, linesOf, oneQuestion, stageOf, trimRead, type AiReply, type Chat, type ReadReply } from "./engine.js";
 import { OPENER, OPENER_OPTIONS } from "./opener.js";
 
 /** One turn of the chat, whichever way the AI is reached. Nothing here needs a server. */
@@ -9,8 +9,8 @@ export interface AiMessage {
   content: string;
 }
 
-/** Asks the AI once. Swapped for a stand-in in tests. */
-export type Ask = (chat: Chat, note?: string) => Promise<AiReply>;
+/** Asks the AI once, with `ms` to answer in. Swapped for a stand-in in tests. */
+export type Ask = (chat: Chat, note?: string, ms?: number) => Promise<AiReply>;
 
 export class NoAnswer extends Error {}
 
@@ -33,14 +33,25 @@ export function toMessages(chat: Chat, note?: string): AiMessage[] {
 /**
  * One turn: ask, check the reply against the rules, and give the AI one more go if it broke any.
  * If it still made up quotes or left parts out, this throws. Visitors never get a stand-in answer.
+ * Both tries share one time limit, so a second one can't double a wait that is already long.
  */
-export async function nextReply(chat: Chat, ask: Ask): Promise<AiReply> {
-  const first = await ask(chat);
+export async function nextReply(chat: Chat, ask: Ask, now: () => number = Date.now): Promise<AiReply> {
+  const started = now();
+  const left = () => CAPS.replyMs - (now() - started);
+  // Times and counts only: never the visitor's words.
+  const log = (tries: number, why: string) => console.info(`pattern chat: ${stageOf(chat)} took ${now() - started} ms, ${tries} ${tries > 1 ? "tries" : "try"}${why}`);
+  const first = tidy(await ask(chat, undefined, left()));
   const p1 = check(first, chat);
-  if (!p1.serious.length && !p1.minor.length) return first;
+  const broke = p1.serious.length || p1.minor.length ? ` (${first.reply.kind} broke ${p1.serious.length} serious, ${p1.minor.length} minor)` : "";
+  if (!broke || (!p1.serious.length && left() < CAPS.minAttemptMs)) {
+    log(1, broke);
+    return first;
+  }
   let second: AiReply;
   try {
-    second = await ask(chat, [...p1.serious, ...p1.minor].join(" "));
+    if (left() < CAPS.minAttemptMs) throw new NoAnswer("out of time");
+    second = tidy(await ask(chat, [...p1.serious, ...p1.minor].join(" "), left()));
+    log(2, broke);
   } catch (e) {
     if (!p1.serious.length) return first;
     throw e;
@@ -50,6 +61,9 @@ export async function nextReply(chat: Chat, ask: Ask): Promise<AiReply> {
   if (!p1.serious.length) return first;
   throw new NoAnswer(`rules broken twice: ${p2.serious.join(" ")}`);
 }
+
+const tidy = (ai: AiReply): AiReply =>
+  ai.reply.kind === "question" ? { ...ai, reply: { ...ai.reply, text: oneQuestion(ai.reply.text.trim()) } } : ai;
 
 /** What the page shows for one turn: one or more messages, and replies they can tap. */
 export interface Said {
@@ -84,6 +98,7 @@ export const newChat = (id: string, startedAt: number): Chat => ({
 
 /** Puts what they typed into the chat. False if it isn't their turn. */
 export function hear(chat: Chat, text: string): boolean {
+  if (chat.ended) return false;
   if (chat.phase === "after") {
     if (chat.after.length >= CAPS.maxAfter) return false;
     chat.after.push({ you: text });
@@ -102,6 +117,19 @@ export function applyReply(chat: Chat, ai: AiReply): Said {
   if (r.kind === "support") return { messages: [r.text.trim()], options: [], support: true, open: false };
   const open = chat.after.length < CAPS.maxAfter;
   const latest = chat.after[chat.after.length - 1];
+  if (r.kind === "boundary") {
+    const text = r.text.trim();
+    // Only an insult the AI itself puts down as aimed at the chat counts. Swearing about someone else never does.
+    if (ai.insult_to === "you") {
+      if (!latest) chat.turns[chat.turns.length - 1].insult = true;
+      if (chat.warned) chat.ended = true;
+      chat.warned = true;
+    }
+    if (chat.ended) return { messages: [text], options: [], open: false };
+    if (latest) latest.reply = text;
+    else chat.turns.push({ question: text, options: [], followUp: false });
+    return { messages: [text], options: [], open };
+  }
   if (r.kind === "read") {
     chat.read = trimRead(r, chat);
     const messages = readMessages(chat.read);
