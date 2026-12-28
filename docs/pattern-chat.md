@@ -22,6 +22,7 @@ All in `api/_lib/pattern/limits.ts` and enforced by the server.
 | Different people they dated | 2 before question 10. At 10 the read is given anyway and the AI is told to call it an early read |
 | Quotes behind a read | At least 2, checked word for word against their answers |
 | After the read | They can send 4 more messages, and the read can be corrected once |
+| Replies to tap | At most 2 questions in a chat, never two in a row (see below) |
 | Answer length | 500 characters |
 | Chats per visitor | 3 a day (`PATTERN_CHATS_PER_DAY`) |
 | Chats per internet address | 20 a day (`PATTERN_CHATS_PER_ADDRESS`), since phones on one network can share one |
@@ -57,6 +58,18 @@ write the reply. There is no database.
   still ask what the other person did, because that shows what the visitor was reacting to.
 
 Both are instructions to the AI in `api/_lib/pattern/rules.ts`. The server doesn't check for them.
+
+## When options appear
+
+People pick the nearest option instead of saying it their own way, so most questions have none and
+are asked openly. The server allows options with a question only when the person seems stuck:
+
+- they typed something like "idk" or "not sure", or
+- they typed two answers in a row of 3 words or fewer. A tapped reply doesn't count.
+
+Even then: at most 2 questions in a chat, never two in a row, and none after the pattern apart from
+"Yeah, that's me" and "Not really". Options the AI sends at any other time are dropped. The numbers
+are `maxOptionQuestions` and `shortAnswerWords` in `limits.ts`, and the check is `mayOffer` in `engine.ts`.
 
 ## Saving the pattern
 

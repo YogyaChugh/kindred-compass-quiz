@@ -20,7 +20,7 @@ const Read = z.object({
   evidence: z.array(z.object({ quote: z.string(), shows: z.string() })),
 });
 /** Talking about the read after it has been given. */
-const Talk = z.object({ kind: z.literal("talk"), text: z.string(), options: z.array(z.string()) });
+const Talk = z.object({ kind: z.literal("talk"), text: z.string() });
 const Support = z.object({ kind: z.literal("support"), text: z.string() });
 
 const reply = <T extends z.ZodType>(r: T) => z.object({ people: z.array(Person), reply: r });
@@ -70,6 +70,28 @@ export function stageOf(chat: Chat): Stage {
   return "askOrRead";
 }
 
+const LOST = /^(um+ |uh+ |well |honestly |hmm+ )*(i )?(really |honestly |just )?(idk|dunno|don't (really )?(know|remember)|can't (really )?(say|think|remember|explain)|not (really |too )?sure|no (idea|clue)|hard to say|no comment|pass|skip)\b/;
+
+/** They typed that they don't know, or next to nothing. */
+const isLost = (t?: Turn) => {
+  const a = words(t?.answer ?? "");
+  return (LOST.test(a) && a.split(" ").length <= 5) || (t?.answer !== undefined && !a);
+};
+/** A tapped reply doesn't count: it was short because we wrote it. */
+const isShort = (t?: Turn) => t?.answer !== undefined && !t.options.length && words(t.answer).split(" ").length <= CAPS.shortAnswerWords;
+
+/**
+ * Options are for someone who is stuck, not for every question: people pick the nearest one
+ * instead of saying it their own way. Never twice in a row, and only a couple of times a chat.
+ */
+export function mayOffer(chat: Chat): boolean {
+  if (chat.phase === "after") return false;
+  const last = chat.turns[chat.turns.length - 1];
+  if (!last || last.options.length) return false;
+  if (chat.turns.filter(t => t.options.length).length >= CAPS.maxOptionQuestions) return false;
+  return isLost(last) || (isShort(last) && isShort(chat.turns[chat.turns.length - 2]));
+}
+
 /** Told to the AI after the latest answer. */
 export function directive(chat: Chat): string {
   const asked = chat.turns.length;
@@ -90,6 +112,11 @@ export function directive(chat: Chat): string {
   const lines = [`You have asked ${asked} of at most ${CAPS.maxQuestions} questions. They never see this count, so never mention it.`];
   if (chat.people < CAPS.minPeople && asked >= 2) lines.push("You have not heard about two different people yet. Work towards a second one.");
   if (chat.turns[asked - 1]?.followUp) lines.push("Your last question was already a follow-up, so move to another topic now.");
+  lines.push(
+    mayOffer(chat)
+      ? "They seem stuck, so you may give 2 to 4 options with this question. Leave them out if an easier question would do."
+      : "No options this turn: leave options empty and ask something they have to answer in their own words.",
+  );
   lines.push(
     stage === "askOrRead"
       ? "If you can say something true and back it with their words, write the read. If not, keep talking and ask one more thing."

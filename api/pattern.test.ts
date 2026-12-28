@@ -2,7 +2,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GET, handle, type Deps, type View } from "./pattern";
 import { NoAnswer, toMessages, type Ask } from "./_lib/pattern/turn";
-import { saidIt, stageOf, type AiReply, type Chat } from "./_lib/pattern/engine";
+import { mayOffer, saidIt, stageOf, type AiReply, type Chat } from "./_lib/pattern/engine";
 import { CAPS, MemoryCounter } from "./_lib/pattern/limits";
 import { connect, haiku } from "./_lib/pattern/ai";
 import type { Mailer } from "./_lib/destinations";
@@ -105,7 +105,7 @@ describe("caps", () => {
       ask: async chat => {
         const stage = stageOf(chat);
         if (chat.phase === "after") seen.push(stage);
-        if (stage === "talk") return { people: [], reply: { kind: "talk", text: "Got it.", options: [] } };
+        if (stage === "talk") return { people: [], reply: { kind: "talk", text: "Got it." } };
         return obedient(chat);
       },
     });
@@ -155,6 +155,43 @@ describe("real answers only", () => {
     const chat = { turns: [{ question: "", options: [], followUp: false, answer: "I didn't, like, care" }], after: [] } as unknown as Chat;
     expect(saidIt("i didn’t like care", chat)).toBe(true);
     expect(saidIt("car", chat)).toBe(false);
+  });
+});
+
+describe("options", () => {
+  const chatOf = (...turns: [answer: string, options?: string[]][]) =>
+    ({ phase: "asking", after: [], turns: turns.map(([answer, options = []]) => ({ question: "Q?", options, followUp: false, answer })) }) as unknown as Chat;
+
+  it("allows them only when someone is stuck", () => {
+    expect(mayOffer(chatOf(["We met at work and it fizzled after a month"]))).toBe(false);
+    expect(mayOffer(chatOf(["idk"]))).toBe(true);
+    expect(mayOffer(chatOf(["honestly not sure"]))).toBe(true);
+    expect(mayOffer(chatOf(["I don't know why but she just left me"]))).toBe(false);
+    expect(mayOffer(chatOf(["single"]))).toBe(false);
+    expect(mayOffer(chatOf(["single"], ["fizzled"]))).toBe(true);
+  });
+
+  it("never allows them twice in a row, more than twice a chat, or after the read", () => {
+    const tapped: [string, string[]] = ["me", ["me", "them"]];
+    expect(mayOffer(chatOf(["idk"], tapped))).toBe(false);
+    expect(mayOffer(chatOf(["idk"], tapped, ["idk"]))).toBe(true);
+    expect(mayOffer(chatOf(["idk"], tapped, ["idk"], tapped, ["idk"]))).toBe(false);
+    expect(mayOffer({ ...chatOf(["idk"]), phase: "after" })).toBe(false);
+  });
+
+  it("drops the ones the AI sends anyway, without a second try", async () => {
+    let asked = 0;
+    const pushy: Ask = async chat => {
+      asked++;
+      const a = ask(chat.turns.length + 1);
+      return { ...a, reply: { ...a.reply, options: ["yes", "no"] } as AiReply["reply"] };
+    };
+    const d = deps({ ask: pushy });
+    const first = await start(d);
+    expect([first.options, asked]).toEqual([[], 1]);
+    const stuck = (await (await post({ chat: first.chat, text: "idk" }, d)).json()) as View;
+    expect(stuck.options).toEqual(["yes", "no"]);
+    expect(((await (await post({ chat: stuck.chat, text: "yes" }, d)).json()) as View).options).toEqual([]);
   });
 });
 
