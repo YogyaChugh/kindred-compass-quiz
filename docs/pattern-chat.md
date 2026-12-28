@@ -22,7 +22,8 @@ All in `api/_lib/pattern/limits.ts` and enforced by the server.
 | Different people they dated | 2 before question 10. At 10 the read is given anyway and the AI is told to call it an early read |
 | Quotes behind a read | At least 2, checked word for word against their answers |
 | After the read | They can send 4 more messages, and the read can be corrected once |
-| Replies to tap | Under the opener, then at most 2 more questions, never two in a row (see below) |
+| Replies to tap | Under the opener only (see below) |
+| Enough to go on | 2 answers of 4 words or more, or 20 words in all. Otherwise there is no pattern (see below) |
 | Answer length | 500 characters |
 | Chats per visitor | 3 a day (`PATTERN_CHATS_PER_DAY`) |
 | Chats per internet address | 20 a day (`PATTERN_CHATS_PER_ADDRESS`), since phones on one network can share one |
@@ -63,21 +64,24 @@ These are instructions to the AI in `api/_lib/pattern/rules.ts`. The server send
 it takes sides in English ("you weren't imagining it"), and leaves out quotes that judge someone else.
 It doesn't check for the rest.
 
-## When options appear
+## Options only at the start
 
-**At the start:** the opener has four topics to tap (`OPENER_OPTIONS` in `opener.ts`). They set where the
-chat starts and say nothing about the pattern. Typing works just as well. After any tap the AI is told
-to ask what actually happened, and a tapped reply is never quoted as their own words.
+The opener has four topics to tap (`OPENER_OPTIONS` in `opener.ts`). They set where the chat starts and
+say nothing about the pattern. Typing works just as well. After a tap the AI is told to ask what
+actually happened, and a tapped reply is never quoted as their own words.
 
-**After that,** people pick the nearest option instead of saying it their own way, so most questions have
-none and are asked openly. The server allows options only when the person seems stuck:
+No other question has options. The AI has no way to send any, because people pick the nearest one
+instead of saying it their own way. The only other buttons are "Yeah, that's me" and "Not really" under
+the pattern. A question that offers answers in its wording ("was it him or you?") is sent back once.
 
-- they typed something like "idk" or "not sure", or
-- they typed two answers in a row of 3 words or fewer. A tapped reply doesn't count.
+## When someone doesn't know what to say
 
-Even then: at most 2 questions besides the opener, never two in a row, and none after the pattern apart from
-"Yeah, that's me" and "Not really". Options the AI sends at any other time are dropped. The numbers
-are `maxOptionQuestions` and `shortAnswerWords` in `limits.ts`, and the check is `mayOffer` in `engine.ts`.
+"idk" gets an easier open question from another angle (EASIER QUESTIONS in `rules.ts`), never the same one again.
+
+A pattern needs something to go on: two answers of 4 words or more, or 20 words in all. "idk" and tapped
+replies count for nothing. If there still isn't enough after question 10, or next to nothing after
+question 6, the chat says so honestly, gives no pattern and offers a new chat. The numbers are
+`storyWords`, `minStories` and `minWords` in `limits.ts`.
 
 ## Other languages
 

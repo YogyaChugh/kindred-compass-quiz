@@ -5,10 +5,10 @@ export const CAPS = {
   minPeople: 2,
   minEvidence: 2,
   maxAnswerChars: 500,
-  /** Questions after the opener that can come with replies to tap. The rest they answer in their own words. */
-  maxOptionQuestions: 2,
-  /** An answer this short counts as a short one. Two typed in a row, or one "I don't know", and options may appear. */
-  shortAnswerWords: 3,
+  /** An answer this long tells us something. A read needs this many of them, or this many words in all. */
+  storyWords: 4,
+  minStories: 2,
+  minWords: 20,
   /** Times the read can be redone after "that's not really me". */
   maxRevisions: 1,
   /** Messages they can send after the read. */

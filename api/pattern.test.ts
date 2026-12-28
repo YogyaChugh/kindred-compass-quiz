@@ -2,7 +2,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GET, handle, type Deps, type View } from "./pattern";
 import { NoAnswer, toMessages, type Ask } from "./_lib/pattern/turn";
-import { check, mayOffer, saidIt, stageOf, trimRead, type ReadReply, type AiReply, type Chat } from "./_lib/pattern/engine";
+import { check, directive, enoughTold, isLost, saidIt, stageOf, trimRead, type ReadReply, type AiReply, type Chat } from "./_lib/pattern/engine";
 import { CAPS, MemoryCounter } from "./_lib/pattern/limits";
 import { connect, haiku } from "./_lib/pattern/ai";
 import { OPENER_OPTIONS } from "./_lib/pattern/opener";
@@ -30,7 +30,7 @@ afterEach(() => {
 
 const ask = (n: number, people = 2): AiReply => ({
   people: Array.from({ length: people }, (_, i) => ({ who: `person ${i}`, what_happened: "x" })),
-  reply: { kind: "question", text: `Question number ${n}?`, options: [], follow_up: false },
+  reply: { kind: "question", text: `Question number ${n}?`, follow_up: false },
 });
 const read = (quotes = ["I just went flat", "she got keen"]): AiReply => ({
   people: [],
@@ -164,21 +164,20 @@ describe("options", () => {
   const chatOf = (...turns: [answer: string, options?: string[]][]) =>
     ({ phase: "asking", after: [], turns: turns.map(([answer, options = []]) => ({ question: "Q?", options, followUp: false, answer })) }) as unknown as Chat;
 
-  it("allows them only when someone is stuck", () => {
-    expect(mayOffer(chatOf(["We met at work and it fizzled after a month"]))).toBe(false);
-    expect(mayOffer(chatOf(["idk"]))).toBe(true);
-    expect(mayOffer(chatOf(["honestly not sure"]))).toBe(true);
-    expect(mayOffer(chatOf(["I don't know why but she just left me"]))).toBe(false);
-    expect(mayOffer(chatOf(["single"]))).toBe(false);
-    expect(mayOffer(chatOf(["single"], ["fizzled"]))).toBe(true);
-  });
-
-  it("shows topics at the start, which don't count as short or use up the couple", () => {
-    const opening = OPENER_OPTIONS[1];
-    expect(mayOffer(chatOf([opening, OPENER_OPTIONS]))).toBe(false);
-    expect(mayOffer(chatOf([opening, OPENER_OPTIONS], ["fizzled"]))).toBe(false);
-    expect(mayOffer(chatOf(["single", OPENER_OPTIONS], ["fizzled"]))).toBe(true);
-    expect(mayOffer(chatOf([opening, OPENER_OPTIONS], ["idk"], ["me", ["me", "them"]], ["idk"]))).toBe(true);
+  it("never shows any after the opener, whatever they type and whatever the AI sends", async () => {
+    let asked = 0;
+    const pushy: Ask = async chat => {
+      asked++;
+      const a = ask(chat.turns.length + 1);
+      return { ...a, reply: { ...a.reply, options: ["yes", "no"] } as AiReply["reply"] };
+    };
+    const d = deps({ ask: pushy });
+    let view = (await (await post({ text: OPENER_OPTIONS[1] }, d)).json()) as View;
+    for (const text of ["idk", "idk", "fizzled", "them"]) {
+      expect(view.options).toEqual([]);
+      view = (await (await post({ chat: view.chat, text }, d)).json()) as View;
+    }
+    expect([view.options, asked]).toEqual([[], 5]);
   });
 
   it("tells the AI to ask for the story after a tap, and never quotes the tap", async () => {
@@ -191,27 +190,55 @@ describe("options", () => {
     expect(saidIt("something just ended", chatOf(["Something just ended and I miss him", OPENER_OPTIONS]))).toBe(true);
   });
 
-  it("never allows them twice in a row, more than twice a chat, or after the read", () => {
-    const tapped: [string, string[]] = ["me", ["me", "them"]];
-    expect(mayOffer(chatOf(["idk"], tapped))).toBe(false);
-    expect(mayOffer(chatOf(["idk"], tapped, ["idk"]))).toBe(true);
-    expect(mayOffer(chatOf(["idk"], tapped, ["idk"], tapped, ["idk"]))).toBe(false);
-    expect(mayOffer({ ...chatOf(["idk"]), phase: "after" })).toBe(false);
+  it("sends back a question that offers answers in its wording", () => {
+    const q = (text: string) => check({ people: [], reply: { kind: "question", text, follow_up: false } }, chatOf(["single"])).minor.length;
+    expect([q("Was it him or you?"), q("Do you chase, or pull back?")]).toEqual([1, 1]);
+    expect([q("What happened in that week or so?"), q("Him or me, ha. What did you say?")]).toEqual([0, 0]);
+  });
+});
+
+describe("someone who doesn't know what to say", () => {
+  const chatOf = (...answers: string[]) =>
+    ({ phase: "asking", people: 0, after: [], turns: answers.map((answer, i) => ({ question: "Q?", options: i ? [] : OPENER_OPTIONS, followUp: false, answer })) }) as unknown as Chat;
+  const lost = (a: string) => isLost(chatOf("x", a).turns[1]);
+
+  it("knows an empty answer from a short one that says something", () => {
+    for (const a of ["idk", "IDK bro", "honestly not sure", "I don't know what to say", "no idea lol", "pata nahi yaar", "...", "no sé"]) expect([a, lost(a)]).toEqual([a, true]);
+    for (const a of ["idk it just stopped", "fizzled", "no", "I don't know why but she just left me", "not sure I ever liked him"]) expect([a, lost(a)]).toEqual([a, false]);
+    expect(saidIt("idk", chatOf("x", "idk"))).toBe(false);
   });
 
-  it("drops the ones the AI sends anyway, without a second try", async () => {
-    let asked = 0;
-    const pushy: Ask = async chat => {
-      asked++;
-      const a = ask(chat.turns.length + 1);
-      return { ...a, reply: { ...a.reply, options: ["yes", "no"] } as AiReply["reply"] };
+  it("gets an easier question, not options", () => {
+    expect(directive(chatOf("single", "idk"))).toContain("EASIER QUESTIONS");
+    expect(directive(chatOf("single", "idk", "idk"))).toContain("2 in a row");
+    expect(directive(chatOf("single", "We met at work last year"))).not.toContain("EASIER QUESTIONS");
+    expect(SYSTEM_PROMPT).toContain("EASIER QUESTIONS");
+  });
+
+  it("gets an honest ending instead of a made-up pattern", async () => {
+    const stages: string[] = [];
+    const d = deps({
+      ask: async chat => {
+        stages.push(stageOf(chat));
+        if (stageOf(chat) === "unclear") return { people: [], reply: { kind: "unclear", text: "There isn't enough here for me to see anything yet." } };
+        return ask(chat.turns.length + 1);
+      },
+    });
+    const run = async (answer: string) => {
+      stages.length = 0;
+      let view = (await (await post({ text: answer }, d)).json()) as View;
+      while (view.open) view = (await (await post({ chat: view.chat, text: answer }, d)).json()) as View;
+      return [stages.length, view.name, view.options, view.messages[0]];
     };
-    const d = deps({ ask: pushy });
-    const first = await start(d);
-    expect([first.options, asked]).toEqual([[], 1]);
-    const stuck = (await (await post({ chat: first.chat, text: "idk" }, d)).json()) as View;
-    expect(stuck.options).toEqual(["yes", "no"]);
-    expect(((await (await post({ chat: stuck.chat, text: "yes" }, d)).json()) as View).options).toEqual([]);
+    const ending = [undefined, [], "There isn't enough here for me to see anything yet."];
+    expect(await run("idk")).toEqual([6, ...ending]);
+    expect(await run("fizzled")).toEqual([10, ...ending]);
+  });
+
+  it("needs two real answers, or enough short ones", () => {
+    expect(enoughTold(chatOf("Something just ended", "He said he wanted more", "idk"))).toBe(false);
+    expect(enoughTold(chatOf("Something just ended", "He said he wanted more", "I just went quiet"))).toBe(true);
+    expect(enoughTold(chatOf(...Array(10).fill("he left")))).toBe(true);
   });
 });
 

@@ -1,5 +1,5 @@
 import { CAPS } from "./limits.js";
-import { check, directive, linesOf, mayOffer, trimRead, type AiReply, type Chat, type ReadReply } from "./engine.js";
+import { check, directive, linesOf, trimRead, type AiReply, type Chat, type ReadReply } from "./engine.js";
 import { OPENER, OPENER_OPTIONS } from "./opener.js";
 
 /** One turn of the chat, whichever way the AI is reached. Nothing here needs a server. */
@@ -30,21 +30,17 @@ export function toMessages(chat: Chat, note?: string): AiMessage[] {
   return messages;
 }
 
-/** Options the AI sent when they aren't allowed never reach the visitor. */
-const tidy = (ai: AiReply, chat: Chat): AiReply =>
-  ai.reply.kind === "question" && ai.reply.options.length && !mayOffer(chat) ? { ...ai, reply: { ...ai.reply, options: [] } } : ai;
-
 /**
  * One turn: ask, check the reply against the rules, and give the AI one more go if it broke any.
  * If it still made up quotes or left parts out, this throws. Visitors never get a stand-in answer.
  */
 export async function nextReply(chat: Chat, ask: Ask): Promise<AiReply> {
-  const first = tidy(await ask(chat), chat);
+  const first = await ask(chat);
   const p1 = check(first, chat);
   if (!p1.serious.length && !p1.minor.length) return first;
   let second: AiReply;
   try {
-    second = tidy(await ask(chat, [...p1.serious, ...p1.minor].join(" ")), chat);
+    second = await ask(chat, [...p1.serious, ...p1.minor].join(" "));
   } catch (e) {
     if (!p1.serious.length) return first;
     throw e;
@@ -124,7 +120,8 @@ export function applyReply(chat: Chat, ai: AiReply): Said {
     latest.reply = r.text.trim();
     return { messages: [latest.reply], options: [], open };
   }
-  const options = r.options.map(o => o.trim()).filter(Boolean).slice(0, 4);
-  chat.turns.push({ question: r.text.trim(), options, followUp: r.follow_up });
-  return { messages: [r.text.trim()], options, open };
+  if (r.kind === "unclear") return { messages: [r.text.trim()], options: [], open: false };
+  // Only the opener has options to tap. Anything the AI adds is left out here.
+  chat.turns.push({ question: r.text.trim(), options: [], followUp: r.follow_up });
+  return { messages: [r.text.trim()], options: [], open };
 }

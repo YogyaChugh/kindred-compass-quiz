@@ -7,7 +7,6 @@ const Person = z.object({ who: z.string(), what_happened: z.string() });
 const Question = z.object({
   kind: z.literal("question"),
   text: z.string(),
-  options: z.array(z.string()),
   follow_up: z.boolean(),
 });
 const Read = z.object({
@@ -23,6 +22,8 @@ const Read = z.object({
 });
 /** Talking about the read after it has been given. */
 const Talk = z.object({ kind: z.literal("talk"), text: z.string() });
+/** The honest ending when they told us too little to see anything. */
+const Unclear = z.object({ kind: z.literal("unclear"), text: z.string() });
 const Support = z.object({ kind: z.literal("support"), text: z.string() });
 
 const reply = <T extends z.ZodType>(r: T) => z.object({ people: z.array(Person), reply: r });
@@ -32,6 +33,7 @@ export const SCHEMAS = {
   ask: reply(z.union([Question, Support])),
   askOrRead: reply(z.union([Question, Read, Support])),
   read: reply(z.union([Read, Support])),
+  unclear: reply(z.union([Unclear, Support])),
   talkOrRead: reply(z.union([Talk, Read, Support])),
   talk: reply(z.union([Talk, Support])),
 };
@@ -40,7 +42,7 @@ export type Stage = keyof typeof SCHEMAS;
 export type ReadReply = z.infer<typeof Read>;
 export interface AiReply {
   people: z.infer<typeof Person>[];
-  reply: z.infer<typeof Question> | ReadReply | z.infer<typeof Talk> | z.infer<typeof Support>;
+  reply: z.infer<typeof Question> | ReadReply | z.infer<typeof Talk> | z.infer<typeof Unclear> | z.infer<typeof Support>;
 }
 
 export interface Turn {
@@ -67,35 +69,44 @@ export interface Chat {
 export function stageOf(chat: Chat): Stage {
   if (chat.phase === "after") return chat.revisions < CAPS.maxRevisions ? "talkOrRead" : "talk";
   const asked = chat.turns.length;
-  if (asked >= CAPS.maxQuestions) return "read";
-  if (asked < CAPS.minQuestions || chat.people < CAPS.minPeople) return "ask";
+  if (asked >= CAPS.minQuestions && wordsTold(chat) < CAPS.storyWords) return "unclear";
+  if (asked >= CAPS.maxQuestions) return enoughTold(chat) ? "read" : "unclear";
+  if (asked < CAPS.minQuestions || chat.people < CAPS.minPeople || !enoughTold(chat)) return "ask";
   return "askOrRead";
 }
 
-const LOST = /^(um+ |uh+ |well |honestly |hmm+ )*(i )?(really |honestly |just )?(idk|dunno|don't (really )?(know|remember)|can't (really )?(say|think|remember|explain)|not (really |too )?sure|no (idea|clue)|hard to say|no comment|pass|skip)\b/;
+const LOST =
+  /^((um+|uh+|well|honestly|hmm+|i|really|just) )*(idk|dunno|don't (really )?(know|remember)|can't (really )?(say|think|remember|explain)|not (really |too )?sure|no (idea|clue)|hard to say|no comment|pass|skip|p(a)?ta n(a)?hi|no s[eé]|ni idea|पता नहीं|नहीं पता)(?= |$)/;
+const FILLER = /(^| )(tbh|lol|haha|man|bro|dude|yaar|really|honestly|sorry|much|at all|what to say|to be honest)(?= |$)/g;
 
+/** Scripts written without spaces get about two letters to a word. */
+const countWords = (s: string) => {
+  const w = words(s);
+  return (w ? w.split(" ").length : 0) + Math.floor((w.match(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}]/gu) ?? []).length / 2);
+};
 const tapped = (t?: Turn) => t?.answer !== undefined && t.options.includes(t.answer);
 
-/** They typed that they don't know, or next to nothing. */
-const isLost = (t?: Turn) => {
-  const a = words(t?.answer ?? "");
-  return (LOST.test(a) && a.split(" ").length <= 5) || (t?.answer !== undefined && !a);
+/** They typed "idk" and nothing more, or no words at all. "idk, it just stopped" does tell us something. */
+export const isLost = (t?: Turn) => {
+  if (t?.answer === undefined || tapped(t)) return false;
+  const a = words(t.answer);
+  return !a || (LOST.test(a) && a.replace(LOST, "").replace(FILLER, " ").trim().split(" ").length <= 1);
 };
-/** A tapped reply doesn't count: it was short because we wrote it. */
-const isShort = (t?: Turn) => t?.answer !== undefined && !tapped(t) && words(t.answer).split(" ").length <= CAPS.shortAnswerWords;
+/** What this answer tells us, in words. Our own wording and "idk" count for nothing. */
+const told = (t?: Turn) => (t?.answer === undefined || tapped(t) || isLost(t) ? 0 : countWords(t.answer));
+const isShort = (t?: Turn) => t?.answer !== undefined && !tapped(t) && told(t) < CAPS.storyWords;
+const wordsTold = (chat: Chat) => chat.turns.reduce((n, t) => n + told(t), 0);
 
-/**
- * Options are for someone who is stuck, not for every question: people pick the nearest one
- * instead of saying it their own way. Never twice in a row, and only a couple of times a chat.
- * The opener has its own (OPENER_OPTIONS), which everyone sees, so those don't use up the couple.
- */
-export function mayOffer(chat: Chat): boolean {
-  if (chat.phase === "after") return false;
-  const last = chat.turns[chat.turns.length - 1];
-  if (!last || last.options.length) return false;
-  if (chat.turns.slice(1).filter(t => t.options.length).length >= CAPS.maxOptionQuestions) return false;
-  return isLost(last) || (isShort(last) && isShort(chat.turns[chat.turns.length - 2]));
-}
+/** Without this a read would be made up out of one-word answers. */
+export const enoughTold = (chat: Chat) =>
+  chat.turns.filter(t => told(t) >= CAPS.storyWords).length >= CAPS.minStories || wordsTold(chat) >= CAPS.minWords;
+
+/** How many times in a row they have just said they don't know. */
+const stuckFor = (chat: Chat) => {
+  let n = 0;
+  while (isLost(chat.turns[chat.turns.length - 1 - n])) n++;
+  return n;
+};
 
 /** Told to the AI after the latest answer. */
 export function directive(chat: Chat): string {
@@ -114,15 +125,18 @@ export function directive(chat: Chat): string {
       : "";
     return `You have asked ${asked} questions, which is the limit. Write the read now.${thin}`;
   }
+  if (stage === "unclear") {
+    return "They have told you too little to see a pattern, so don't guess one, name one or hint at one. Tell them so in two or three short, warm sentences, without making it their fault. Say they can start again any time, and that one real story about one person is enough to begin with. Don't ask anything.";
+  }
   const lines = [`You have asked ${asked} of at most ${CAPS.maxQuestions} questions. They never see this count, so never mention it.`];
   if (chat.people < CAPS.minPeople && asked >= 2) lines.push("You have not heard about two different people yet. Work towards a second one.");
   if (chat.turns[asked - 1]?.followUp) lines.push("Your last question was already a follow-up, so move to another topic now.");
   if (tapped(chat.turns[asked - 1])) lines.push("They tapped a ready-made reply, so all you have is the topic. Ask what actually happened, so they tell it themselves.");
-  lines.push(
-    mayOffer(chat)
-      ? "They seem stuck, so you may give 2 to 4 options with this question. Leave them out if an easier question would do."
-      : "No options this turn: leave options empty and ask something they have to answer in their own words.",
-  );
+  const stuck = stuckFor(chat);
+  if (stuck) lines.push("They don't know what to say. Don't ask the same thing again in other words. Pick a different angle from EASIER QUESTIONS, one you haven't used, and keep it small.");
+  if (stuck > 1) lines.push(`That is ${stuck} in a row, so leave out how they feel and why. Ask for one plain thing that happened.`);
+  else if (!stuck && isShort(chat.turns[asked - 1]) && isShort(chat.turns[asked - 2])) lines.push("Their answers are very short. Ask about one real moment, not how things are in general.");
+  lines.push("They answer in their own words, so don't put possible answers in the question.");
   lines.push(
     stage === "askOrRead"
       ? "If you can say something true and back it with their words, write the read. If not, keep talking and ask one more thing."
@@ -134,15 +148,17 @@ export function directive(chat: Chat): string {
 const words = (s: string) =>
   s.toLowerCase().replace(/[‘’]/g, "'").replace(/[^\p{L}\p{N}']+/gu, " ").trim();
 
-/** True only if they really said it. A reply they tapped is our wording, not theirs. */
+/** True only if they really said it. A reply they tapped is our wording, and "idk" says nothing. */
 export function saidIt(quote: string, chat: Chat): boolean {
   const q = words(quote);
   if (q.length < 3) return false;
-  return [...chat.turns.map(t => (tapped(t) ? "" : t.answer ?? "")), ...chat.after.map(a => a.you)].some(a => ` ${words(a)} `.includes(` ${q} `));
+  return [...chat.turns.map(t => (tapped(t) || isLost(t) ? "" : t.answer ?? "")), ...chat.after.map(a => a.you)].some(a => ` ${words(a)} `.includes(` ${q} `));
 }
 
 const BANNED = /\b(journey|you deserve|that's valid|leagues?|anxious attachment|avoidant|attachment style|trauma|narcissis\w*)\b/i;
 
+/** "Was it him or you?" hands them the answers, like options would. */
+const EITHER_OR = /\bor (?!so\b|two\b|less\b|more\b|not\b)[^.?!]*\?/i;
 /** Saying who was right or to blame. We only heard one side. */
 const TAKES_SIDES =
   /\b(wasn't|isn't|weren't|aren't|not) (yours to|your fault|on you|your (job|doing|responsibility))\b|\bthat weren't yours\b|\byou weren't (imagining|wrong|crazy|paranoid|overreacting)\b|\byou were right\b|\b(gut|hunch(es)?|instincts?|radar)('s| is| was| were) (right|working|spot on|onto something)\b/i;
@@ -181,10 +197,10 @@ export function check(ai: AiReply, chat: Chat): Problems {
     if (!r.text.trim()) serious.push("The question was empty.");
     if (r.text.length > 400) serious.push("The question was far too long.");
     if ((r.text.match(/\?/g) ?? []).length > 1) minor.push("Ask one question, not two.");
-    if (r.options.length === 1 || r.options.length > 4) minor.push("Give 2 to 4 options, or none.");
+    if (EITHER_OR.test(r.text)) minor.push("Don't offer answers to choose from in the question. Ask it open.");
     if (r.follow_up && chat.turns[chat.turns.length - 1]?.followUp) minor.push("Don't follow up twice in a row. Move to another topic.");
     if (chat.turns.some(t => words(t.question) === words(r.text))) serious.push("You already asked that. Ask something new.");
-    if (BANNED.test([r.text, ...r.options].join(" "))) minor.push("Don't use words your rules ban, or clinical terms.");
+    if (BANNED.test(r.text)) minor.push("Don't use words your rules ban, or clinical terms.");
   }
   if (r.kind === "read") {
     const body = [r.name, r.mirror, r.insight, r.nudge, r.closing];
@@ -200,6 +216,11 @@ export function check(ai: AiReply, chat: Chat): Problems {
     if (!r.text.trim() || r.text.length > 500) serious.push("Reply in one or two short sentences.");
     if (BANNED.test(r.text)) minor.push("Don't use words your rules ban, or clinical terms.");
     if (TAKES_SIDES.test(straight(r.text))) minor.push(NO_SIDES);
+  }
+  if (r.kind === "unclear") {
+    if (!r.text.trim() || r.text.length > 500) serious.push("Say it in two or three short sentences.");
+    if (r.text.includes("?")) minor.push("Don't ask anything.");
+    if (BANNED.test(r.text)) minor.push("Don't use words your rules ban, or clinical terms.");
   }
   if (r.kind === "support" && !r.text.trim()) serious.push("Write something caring.");
   return { serious, minor };

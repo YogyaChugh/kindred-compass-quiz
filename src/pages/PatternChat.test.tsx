@@ -21,3 +21,12 @@ describe("the opening topics", () => {
     for (const o of OPENER_OPTIONS) expect(screen.queryByRole("button", { name: o })).toBeNull();
   });
 });
+
+it("offers a new chat when there wasn't enough for a pattern", async () => {
+  const send = vi.fn().mockResolvedValue({ messages: ["Not enough to go on yet."], options: [], open: false, chat: "t" });
+  render(<PatternChat send={send} />);
+  fireEvent.click(screen.getByRole("button", { name: OPENER_OPTIONS[3] }));
+  fireEvent.click(await screen.findByRole("button", { name: "New chat" }));
+  expect(screen.getByRole("button", { name: OPENER_OPTIONS[0] })).toBeInTheDocument();
+  expect(screen.queryByText("Not enough to go on yet.")).toBeNull();
+});

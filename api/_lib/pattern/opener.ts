@@ -4,5 +4,5 @@ export const OPENER = [
   "So what's going on with you and dating right now?",
 ];
 
-/** Topics to tap under the opener. They only say where to start, never anything about the pattern. */
+/** Topics to tap under the opener, the only question that has any. They only say where to start, never anything about the pattern. */
 export const OPENER_OPTIONS = ["I'm seeing someone", "Something just ended", "Dating around", "Not seeing anyone"];

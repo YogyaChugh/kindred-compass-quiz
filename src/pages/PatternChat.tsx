@@ -177,7 +177,7 @@ const PatternChat = ({ send = sendToServer, email = emailFromServer, save = down
               onAgain={!open || saved ? again : undefined}
             />
           )}
-          {!busy && over && !pattern && (
+          {!busy && (over || (!open && !last?.support)) && !pattern && (
             <div className="pc-keep pc-links"><button type="button" onClick={again}>New chat</button></div>
           )}
           <div ref={end} />
