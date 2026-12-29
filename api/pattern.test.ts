@@ -1,8 +1,8 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GET, handle, type Deps, type View } from "./pattern";
-import { hear, newChat, NoAnswer, nextReply, toMessages, type Ask } from "./_lib/pattern/turn";
-import { check, directive, enoughTold, isLost, oneQuestion, saidIt, stageOf, trimRead, type ReadReply, type AiReply, type Chat } from "./_lib/pattern/engine";
+import { GOODBYE, hear, newChat, NoAnswer, nextReply, toMessages, type Ask } from "./_lib/pattern/turn";
+import { check, directive, enoughTold, isLost, oneQuestion, saidIt, schemaOf, stageOf, trimRead, type ReadReply, type AiReply, type Chat } from "./_lib/pattern/engine";
 import { CAPS, MemoryCounter } from "./_lib/pattern/limits";
 import { connect, haiku } from "./_lib/pattern/ai";
 import { OPENER_OPTIONS } from "./_lib/pattern/opener";
@@ -278,18 +278,19 @@ describe("the read", () => {
 });
 
 describe("insults", () => {
-  const boundary = (text = "Swear all you want, just not at me. What happened after she left?", insult_to: AiReply["insult_to"] = "you"): AiReply => ({ people: [], insult_to, reply: { kind: "boundary", text } });
+  const boundary = (insult_to: AiReply["insult_to"] = "you"): AiReply => ({ people: [], insult_to, reply: { kind: "boundary", ask_to_stop: "Be as angry as you want, just don't insult me.", next_question: "What happened after she left?" } });
+  const goodbye = (text = "I'll leave it here. Start a new chat any time.", insult_to: AiReply["insult_to"] = "you"): AiReply => ({ people: [], insult_to, reply: { kind: "goodbye", text } });
   /** Stands in for the AI's own judgement: here only lines starting with "@you" are aimed at the chat. */
   const judge: Ask = async chat => {
     const said = chat.phase === "after" ? chat.after[chat.after.length - 1].you : chat.turns[chat.turns.length - 1].answer!;
-    if (said.startsWith("@you")) return boundary(chat.warned ? "I'll leave it here. Start a new chat any time." : undefined);
+    if (said.startsWith("@you")) return chat.warned ? goodbye() : boundary();
     return chat.phase === "after" ? { people: [], insult_to: "nobody", reply: { kind: "talk", text: "Got it." } } : obedient(chat);
   };
   const go = async (view: View | null, text: string, ask = judge) => (await (await post({ chat: view?.chat, text }, deps({ ask }))).json()) as View & { error?: string };
 
   it("warns first, carries on, and ends politely if they insult it again", async () => {
     let view = await go(null, "@you useless bot");
-    expect(view).toMatchObject({ open: true, options: [], messages: ["Swear all you want, just not at me. What happened after she left?"] });
+    expect(view).toMatchObject({ open: true, options: [], messages: ["Be as angry as you want, just don't insult me. What happened after she left?"] });
     view = await go(view, "sorry. she just stopped answering me one day");
     expect(view.open).toBe(true);
     view = await go(view, "@you useless bot");
@@ -308,7 +309,7 @@ describe("insults", () => {
   });
 
   it("doesn't count a warning the AI gave over someone else", async () => {
-    const muddled: Ask = async () => boundary(undefined, "someone_in_their_story");
+    const muddled: Ask = async () => boundary("someone_in_their_story");
     let view: View | null = null;
     for (let i = 0; i < 3; i++) view = await go(view, "she's a bitch", muddled);
     expect(view!.open).toBe(true);
@@ -326,6 +327,45 @@ describe("insults", () => {
     expect(directive(chat)).not.toContain("already asked them once");
     expect(directive({ ...chat, warned: true })).toContain("already asked them once");
     expect(enoughTold(chat)).toBe(false);
+  });
+
+  it("never ends on a question: our own goodbye goes out if the AI keeps asking", async () => {
+    // What real Haiku wrote on the live site for a second insult, 29 December.
+    const asking = "Main theek hoon tum gussa ho ya gaali do, lekin mujhe gaali dena theek nahi lagta. Ek baat batao, jab usne reply band kiya, tumne sabse pehle kya socha?";
+    const notes: (string | undefined)[] = [];
+    const stubborn: Ask = async (chat, note) => {
+      if (!chat.warned) return boundary();
+      notes.push(note);
+      return goodbye(asking);
+    };
+    const view = await go(await go(null, "tu chutiya hai kya, faltu sawaal mat puch", stubborn), "abe gandu bot, chup kar", stubborn);
+    expect(view).toMatchObject({ open: false, messages: [GOODBYE] });
+    expect([notes.length, notes[1]]).toEqual([2, expect.stringContaining("don't ask anything")]);
+    // Its own goodbye stays when there's no question in it.
+    const own = "Theek hai, main yahin rukta hoon. Jab mann ho, nayi chat shuru kar lena.";
+    const polite: Ask = async chat => (chat.warned ? goodbye(own) : boundary());
+    expect((await go(await go(null, "x", polite), "y", polite)).messages).toEqual([own]);
+  });
+
+  it("can't warn twice, or say goodbye to someone it never warned", () => {
+    const chat = newChat("c", 0);
+    hear(chat, "fuck you");
+    const fits = (ai: AiReply, warned?: true) => schemaOf({ ...chat, warned }).safeParse(ai).success;
+    expect([fits(boundary()), fits(goodbye()), fits(boundary(), true), fits(goodbye(), true)]).toEqual([true, false, false, true]);
+    // A warning always has to ask them to stop.
+    expect(check({ people: [], insult_to: "you", reply: { kind: "boundary", ask_to_stop: "", next_question: "What happened?" } }, chat).serious).toHaveLength(1);
+  });
+
+  it("never says goodbye to someone who only insulted an ex", async () => {
+    const wrong: Ask = async chat => (chat.warned ? goodbye(undefined, "someone_in_their_story") : boundary());
+    expect((await go(await go(null, "x", wrong), "fuck you bitch, that's what i wanted to say to her face", wrong)).error).toBe("no_answer");
+  });
+
+  it("reminds the AI who an insult is for when they're telling what they said to someone", () => {
+    const note = (answer: string) => directive({ phase: "asking", people: 0, after: [], turns: [{ question: "Q?", options: [], followUp: false, answer }] } as unknown as Chat);
+    for (const a of ["fuck you bitch, that's what i wanted to say to her face", "i told her go to hell you lying whore and blocked her", "maine usko bola kutti nikal ja"]) expect([a, note(a).includes("not for you")]).toEqual([a, true]);
+    for (const a of ["fuck you bitch", "tu chutiya hai kya, faltu sawaal mat puch", "abe gandu bot, chup kar", "don't tell me what to do you stupid bot"]) expect([a, note(a).includes("not for you")]).toEqual([a, false]);
+    expect(SYSTEM_PROMPT).toContain("that's what i wanted to say to her face");
   });
 
   it("comes after the safety check, which still stops the chat by itself", async () => {

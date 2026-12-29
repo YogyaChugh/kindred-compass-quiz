@@ -84,8 +84,10 @@ It doesn't check for the rest.
 ## Insults
 
 - **Aimed at the chat:** the first one gets a calm request to stop, and the chat carries on. The next one
-  ends the chat politely, with the New chat button.
-- **Aimed at an ex, or just swearing:** part of the story. It never gets a warning and never ends the chat.
+  ends the chat politely, with the New chat button. The AI writes both. If its goodbye still asks a question
+  after a second try, the server's own goodbye goes out instead (`GOODBYE` in `turn.ts`).
+- **Aimed at an ex, or just swearing:** part of the story, also when they tell what they said or wanted to
+  say to that person. It should get no warning and never end the chat.
 
 The AI decides who an insult is for, from the whole chat and in any language. There is no list of swear words.
 The server counts the warning and ends the chat, and only counts an insult the AI puts down as aimed at the
