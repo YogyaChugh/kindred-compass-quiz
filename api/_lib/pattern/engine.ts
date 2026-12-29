@@ -25,30 +25,39 @@ const Talk = z.object({ kind: z.literal("talk"), text: z.string() });
 /** The honest ending when they told us too little to see anything. */
 const Unclear = z.object({ kind: z.literal("unclear"), text: z.string() });
 const Support = z.object({ kind: z.literal("support"), text: z.string() });
-/** They insulted the chat itself: one calm warning, then a polite end. */
-const Boundary = z.object({ kind: z.literal("boundary"), text: z.string() });
+/** They insulted the chat itself. The first time: ask them to stop, then carry on. Two parts, so the asking can't be left out. */
+const Boundary = z.object({ kind: z.literal("boundary"), ask_to_stop: z.string(), next_question: z.string() });
+/** They went on after that, so the chat ends. */
+const Goodbye = z.object({ kind: z.literal("goodbye"), text: z.string() });
 
 /** Who their latest message insults, decided before the reply is written. */
 const InsultTo = z.enum(["nobody", "someone_in_their_story", "you"]);
 
 const reply = <T extends z.ZodType>(r: T) => z.object({ people: z.array(Person), insult_to: InsultTo, reply: r });
 
-/** What the AI may answer with. It can't send a read while the caps say it's too early. */
-export const SCHEMAS = {
-  ask: reply(z.union([Question, Boundary, Support])),
-  askOrRead: reply(z.union([Question, Read, Boundary, Support])),
-  read: reply(z.union([Read, Boundary, Support])),
-  unclear: reply(z.union([Unclear, Boundary, Support])),
-  talkOrRead: reply(z.union([Talk, Read, Boundary, Support])),
-  talk: reply(z.union([Talk, Boundary, Support])),
-};
-export type Stage = keyof typeof SCHEMAS;
+const schemas = <T extends typeof Boundary | typeof Goodbye>(Insulted: T) => ({
+  ask: reply(z.union([Question, Insulted, Support])),
+  askOrRead: reply(z.union([Question, Read, Insulted, Support])),
+  read: reply(z.union([Read, Insulted, Support])),
+  unclear: reply(z.union([Unclear, Insulted, Support])),
+  talkOrRead: reply(z.union([Talk, Read, Insulted, Support])),
+  talk: reply(z.union([Talk, Insulted, Support])),
+});
+const FIRST = schemas(Boundary);
+const WARNED_BEFORE = schemas(Goodbye);
+export type Stage = keyof typeof FIRST;
+
+/**
+ * What the AI may answer with. It can't send a read while the caps say it's too early, say
+ * goodbye to someone it never warned, or warn someone twice.
+ */
+export const schemaOf = (chat: Chat) => (chat.warned ? WARNED_BEFORE : FIRST)[stageOf(chat)];
 
 export type ReadReply = z.infer<typeof Read>;
 export interface AiReply {
   people: z.infer<typeof Person>[];
   insult_to: z.infer<typeof InsultTo>;
-  reply: z.infer<typeof Question> | ReadReply | z.infer<typeof Talk> | z.infer<typeof Unclear> | z.infer<typeof Boundary> | z.infer<typeof Support>;
+  reply: z.infer<typeof Question> | ReadReply | z.infer<typeof Talk> | z.infer<typeof Unclear> | z.infer<typeof Boundary> | z.infer<typeof Goodbye> | z.infer<typeof Support>;
 }
 
 export interface Turn {
@@ -121,9 +130,13 @@ const stuckFor = (chat: Chat) => {
 };
 
 /** Told to the AI after the latest answer. */
-export const directive = (chat: Chat) => (chat.warned ? `${turnNote(chat)} ${WARNED}` : turnNote(chat));
+export const directive = (chat: Chat) => [turnNote(chat), RETOLD.test(latest(chat)) && MEANT_FOR, chat.warned && WARNED].filter(Boolean).join(" ");
 
-const WARNED = "You have already asked them once to stop insulting you. If their latest message insults you again, use boundary to end the chat.";
+const WARNED = "You have already asked them once to stop insulting you. If their latest message insults you again, use goodbye.";
+const latest = (chat: Chat) => (chat.phase === "after" ? chat.after[chat.after.length - 1]?.you : chat.turns[chat.turns.length - 1]?.answer) ?? "";
+/** Words for telling what was said to someone, in the languages we see most. Only a hint: the AI still decides who an insult is for. */
+const RETOLD = /\b(said|saying|say|texted|wrote|yelled|screamed|shouted|(told|tell|telling|called) (her|him|them|my)|(her|his|their) face|bola|boli|bolna|kaha|kehna|dije|decirle)\b|(कहा|बोला|कहना|बोलना)/iu;
+const MEANT_FOR = "Their latest message may be about what they said, or wanted to say, to someone. If it is, an insult in it is for that person, not for you.";
 
 function turnNote(chat: Chat): string {
   const asked = chat.turns.length;
@@ -209,10 +222,15 @@ export function check(ai: AiReply, chat: Chat): Problems {
   const serious: string[] = [];
   const minor: string[] = [];
   const r = ai.reply;
-  if ((r.kind === "boundary") !== (ai.insult_to === "you") && r.kind !== "support") minor.push("Use boundary when insult_to is you, and only then.");
-  if (r.kind === "boundary") {
-    if (!r.text.trim() || r.text.length > 400) serious.push("Say it in one to three short sentences.");
-    if (chat.warned && /[?？]/.test(r.text)) minor.push("The chat ends here, so don't ask anything.");
+  const answer = chat.warned ? "goodbye" : "boundary";
+  if ((r.kind === answer) !== (ai.insult_to === "you") && r.kind !== "support") {
+    // A goodbye to someone who didn't insult the chat must never go out.
+    (r.kind === "goodbye" ? serious : minor).push(`Use ${answer} when insult_to is you, and only then.`);
+  }
+  if (r.kind === "boundary" && (!r.ask_to_stop.trim() || !r.next_question.trim() || r.ask_to_stop.length + r.next_question.length > 400)) serious.push("Fill in both parts, each in one short sentence.");
+  if (r.kind === "goodbye") {
+    if (!r.text.trim() || r.text.length > 400) serious.push("Say it in one or two short sentences.");
+    if (asks(r.text)) minor.push("The chat ends here, so say goodbye and don't ask anything.");
   }
   if (r.kind === "question") {
     if (!r.text.trim()) serious.push("The question was empty.");
@@ -245,6 +263,9 @@ export function check(ai: AiReply, chat: Chat): Problems {
   if (r.kind === "support" && !r.text.trim()) serious.push("Write something caring.");
   return { serious, minor };
 }
+
+/** In any script we expect. */
+export const asks = (text: string) => /[?？؟]/.test(text);
 
 /** One question at a time: the first one stays. Cutting the second takes no time, asking the AI again takes seconds. */
 export const oneQuestion = (text: string) => {

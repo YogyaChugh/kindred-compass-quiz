@@ -2,7 +2,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { SYSTEM_PROMPT } from "./rules.js";
 import { CAPS } from "./limits.js";
-import { SCHEMAS, stageOf, type AiReply } from "./engine.js";
+import { schemaOf, stageOf, type AiReply } from "./engine.js";
 import { NoAnswer, toMessages, type Ask } from "./turn.js";
 
 const MODEL = "anthropic/claude-haiku-5.5";
@@ -27,7 +27,7 @@ export function haiku(client: Anthropic): Ask {
         { type: "text" as const, text: `THIS TURN\n${directive}` },
       ],
       messages: messages as Anthropic.MessageParam[],
-      output_config: { effort: stage === "ask" ? ("low" as const) : ("medium" as const), format: zodOutputFormat(SCHEMAS[stage]) },
+      output_config: { effort: stage === "ask" ? ("low" as const) : ("medium" as const), format: zodOutputFormat(schemaOf(chat)) },
       // OpenRouter's own setting: Anthropic itself first, and another host of the same model only if it's down.
       provider: { order: ["anthropic"] },
     } satisfies Anthropic.MessageCreateParamsNonStreaming & { provider: unknown };

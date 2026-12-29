@@ -1,5 +1,5 @@
 import { CAPS } from "./limits.js";
-import { check, directive, linesOf, oneQuestion, stageOf, trimRead, type AiReply, type Chat, type ReadReply } from "./engine.js";
+import { asks, check, directive, linesOf, oneQuestion, stageOf, trimRead, type AiReply, type Chat, type ReadReply } from "./engine.js";
 import { OPENER, OPENER_OPTIONS } from "./opener.js";
 
 /** One turn of the chat, whichever way the AI is reached. Nothing here needs a server. */
@@ -62,6 +62,9 @@ export async function nextReply(chat: Chat, ask: Ask, now: () => number = Date.n
   throw new NoAnswer(`rules broken twice: ${p2.serious.join(" ")}`);
 }
 
+/** Only when the AI ends a chat with a question instead of a goodbye. */
+export const GOODBYE = "I'm going to leave it here. You can start a new chat any time.";
+
 const tidy = (ai: AiReply): AiReply =>
   ai.reply.kind === "question" ? { ...ai, reply: { ...ai.reply, text: oneQuestion(ai.reply.text.trim()) } } : ai;
 
@@ -117,15 +120,18 @@ export function applyReply(chat: Chat, ai: AiReply): Said {
   if (r.kind === "support") return { messages: [r.text.trim()], options: [], support: true, open: false };
   const open = chat.after.length < CAPS.maxAfter;
   const latest = chat.after[chat.after.length - 1];
+  if (r.kind === "goodbye") {
+    chat.ended = true;
+    // The AI's own goodbye, unless it still asks something: there is no box left to answer in.
+    return { messages: [asks(r.text) ? GOODBYE : r.text.trim()], options: [], open: false };
+  }
   if (r.kind === "boundary") {
-    const text = r.text.trim();
+    const text = `${r.ask_to_stop.trim()} ${r.next_question.trim()}`;
     // Only an insult the AI itself puts down as aimed at the chat counts. Swearing about someone else never does.
     if (ai.insult_to === "you") {
       if (!latest) chat.turns[chat.turns.length - 1].insult = true;
-      if (chat.warned) chat.ended = true;
       chat.warned = true;
     }
-    if (chat.ended) return { messages: [text], options: [], open: false };
     if (latest) latest.reply = text;
     else chat.turns.push({ question: text, options: [], followUp: false });
     return { messages: [text], options: [], open };
