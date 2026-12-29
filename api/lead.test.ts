@@ -72,6 +72,21 @@ describe("POST /api/lead", () => {
     expect(calls[1].body).toMatchObject({ to: ["maya@example.com"], subject: "Your dating pattern: The Spark Seeker" });
   });
 
+  it("sends a new Supabase secret key on apikey alone, and an older service_role key on both headers", async () => {
+    const lead = cleanLeadRequest(good);
+    const heads: Record<string, string>[] = [];
+    const f = vi.fn(async (_url: string, init: RequestInit) => {
+      heads.push(init.headers as Record<string, string>);
+      return new Response(null, { status: 201 });
+    });
+    const base = { LEAD_STORE: "supabase", SUPABASE_URL: "https://db.example" };
+    await deliver(lead!, { ...base, SUPABASE_SECRET_KEY: "sb_secret_abc" }, "https://site.example", f as unknown as typeof fetch);
+    await deliver(lead!, { ...base, SUPABASE_SERVICE_ROLE_KEY: "eyJ.old.jwt" }, "https://site.example", f as unknown as typeof fetch);
+    expect(heads[0].apikey).toBe("sb_secret_abc");
+    expect(heads[0].authorization).toBeUndefined();
+    expect(heads[1]).toMatchObject({ apikey: "eyJ.old.jwt", authorization: "Bearer eyJ.old.jwt" });
+  });
+
   it("updates an address already on the list instead of adding a second row, and reports a failed send", async () => {
     const lead = cleanLeadRequest(good);
     const seen: RequestInit[] = [];
