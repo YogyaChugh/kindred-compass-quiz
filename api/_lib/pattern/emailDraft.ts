@@ -78,11 +78,11 @@ const NOT_NAMES = new Set(["ex", "bf", "gf", "him", "her", "he", "she", "they", 
 const CONTACT =
   /(?:^|[.!?;:,]\s*|\b(?:then|and|or)\s+)(text|message|call|dm|email|phone|send|tell|ask|meet|invite|reply to|talk to|reach out|open up to)\b[^.?!]{0,20}\b(them|him|her|someone|somebody|people|(your|a) (ex|dates?|partner|friends?|match\w*|crush|person))\b|\b(unko|unhe|unhein|unse|usko|use|usse|kisi (ko|se)|dost (ko|se))\b[^.?!]{0,30}\b(bhejo|bolo|batao|poo?ch?ho|milo|((message|msg|text|call|baat) kar(o|na)))\b/i;
 /** A small model can slip into English. A few everyday words are enough to tell. */
-const HINGLISH = /\b(hai|hain|ho|ka|ki|ke|ko|se|mein|kya|nahi|nahin|tum|tumhe|tumhara|jab|aur|toh|pe|khud|kuch|ek|karo|likho|woh|yeh)\b/gi;
+const HINGLISH_WORDS = /\b(hai|hain|ho|ka|ki|ke|ko|se|mein|kya|nahi|nahin|tum|tumhe|tumhara|jab|aur|toh|pe|khud|kuch|ek|karo|likho|woh|yeh)\b/gi;
 const inTheirLanguage = (t: string, read: ReadReply) => {
   const tongue = tongueOf(read);
   if (tongue === "hindi") return /\p{Script=Devanagari}/u.test(t);
-  const found = t.match(HINGLISH)?.length ?? 0;
+  const found = t.match(HINGLISH_WORDS)?.length ?? 0;
   return tongue === "hinglish" ? found >= 2 : tongue !== "en" || found < 4;
 };
 

@@ -47,7 +47,7 @@ const Keep = ({ text, onSave, onEmail, onAgain, keeps }: { text: string; onSave:
     setState("sending");
     setError("");
     try {
-      const instead = await onEmail(email.trim());
+      const instead = (await onEmail(email.trim())) as ShownEmail | undefined;
       setShown(instead ?? null);
       setState(instead ? "" : "sent");
       setAsking(false);
