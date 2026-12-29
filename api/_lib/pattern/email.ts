@@ -34,99 +34,60 @@ export interface Email {
 export interface EmailParts {
   moment?: string;
   step?: string;
-  message?: string;
   question?: string;
 }
-export type Situation = "just_ended" | "seeing_someone" | "dating_around" | "not_dating" | "unclear";
 /** The lines around the parts, in their language. `subject` holds {name}. */
 export interface EmailLines {
   subject: string;
   moment: string;
   step: string;
-  message: string;
   question: string;
   coach: string;
   again: string;
   why: string;
 }
 
-type Fitted = Record<Situation, string>;
-type OurLines = Omit<EmailLines, "subject" | "message" | "question"> & { subject: Fitted; message: Fitted; question: Fitted };
-const LATER = ["just_ended", "not_dating"];
-const fitted = (now: string, later: string) => Object.fromEntries(["just_ended", "seeing_someone", "dating_around", "not_dating", "unclear"].map(s => [s, LATER.includes(s) ? later : now])) as Fitted;
-
-const EN: OurLines = {
-  subject: {
-    just_ended: "{name}: something for next time",
-    seeing_someone: "{name}: something to try this week",
-    dating_around: "{name}: what to try on your next date",
-    not_dating: "{name}: one to keep for when you're ready",
-    unclear: "{name}: something to try",
-  },
+/** None of these assume someone is dating, because plenty of people asking aren't. */
+const EN: EmailLines = {
+  subject: "{name}: one thing to try this week",
   moment: "The moment to watch for",
-  step: "What to do in that moment",
-  message: fitted("You could send:", "When there's someone new, you could send:"),
-  question: {
-    just_ended: "When there's someone new, ask yourself",
-    seeing_someone: "After you next see them, ask yourself",
-    dating_around: "After the next date, ask yourself",
-    not_dating: "When you like someone again, ask yourself",
-    unclear: "Next time it happens, ask yourself",
-  },
+  step: "Something to try on your own",
+  question: "A question to think about",
   coach: "Talk it through with a coach",
   again: "Start another chat",
   why: "You got this once because this address was typed in at the end of a Meant2Bae pattern chat.",
 };
-const HINGLISH: OurLines = {
-  subject: {
-    just_ended: "{name}: agli baar ke liye ek chhoti si baat",
-    seeing_someone: "{name}: is hafte try karne ke liye ek cheez",
-    dating_around: "{name}: agli date pe kya try karna hai",
-    not_dating: "{name}: jab mann ho, tab ke liye",
-    unclear: "{name}: try karne ke liye ek cheez",
-  },
+const HINGLISH: EmailLines = {
+  subject: "{name}: is hafte try karne ke liye ek cheez",
   moment: "Kis pal pe nazar rakhni hai",
-  step: "Us pal mein kya karna hai",
-  message: fitted("Yeh bhej kar dekho:", "Jab koi naya mile, yeh bhej kar dekho:"),
-  question: {
-    just_ended: "Jab koi naya mile, khud se poochho",
-    seeing_someone: "Agli baar milne ke baad, khud se poochho",
-    dating_around: "Agli date ke baad, khud se poochho",
-    not_dating: "Jab phir koi pasand aaye, khud se poochho",
-    unclear: "Agli baar aisa ho, to khud se poochho",
-  },
+  step: "Khud se try karne ke liye",
+  question: "Ek sawaal, sochne ke liye",
   coach: "Coach se baat karo",
   again: "Ek aur chat shuru karo",
   why: "Yeh email isliye aaya kyunki Meant2Bae pattern chat ke end mein yeh address likha gaya tha.",
 };
-const HINDI: OurLines = {
-  subject: {
-    just_ended: "{name}: अगली बार के लिए एक छोटी सी बात",
-    seeing_someone: "{name}: इस हफ़्ते आज़माने के लिए एक चीज़",
-    dating_around: "{name}: अगली डेट पर क्या आज़माना है",
-    not_dating: "{name}: जब मन हो, तब के लिए",
-    unclear: "{name}: आज़माने के लिए एक चीज़",
-  },
+const HINDI: EmailLines = {
+  subject: "{name}: इस हफ़्ते आज़माने के लिए एक चीज़",
   moment: "किस पल पर नज़र रखनी है",
-  step: "उस पल में क्या करना है",
-  message: fitted("यह भेजकर देखो:", "जब कोई नया मिले, यह भेजकर देखो:"),
-  question: {
-    just_ended: "जब कोई नया मिले, ख़ुद से पूछो",
-    seeing_someone: "अगली बार मिलने के बाद, ख़ुद से पूछो",
-    dating_around: "अगली डेट के बाद, ख़ुद से पूछो",
-    not_dating: "जब फिर कोई पसंद आए, ख़ुद से पूछो",
-    unclear: "अगली बार ऐसा हो, तो ख़ुद से पूछो",
-  },
+  step: "ख़ुद से आज़माने के लिए",
+  question: "एक सवाल, सोचने के लिए",
   coach: "कोच से बात करो",
   again: "एक और चैट शुरू करो",
   why: "यह ईमेल इसलिए आया क्योंकि Meant2Bae पैटर्न चैट के आख़िर में यह पता लिखा गया था।",
 };
 
-/** Ours in English, Hinglish and Hindi. In other languages the AI's, if they're usable, or null. */
-export function linesFor(read: ReadReply, situation: Situation, theirs?: EmailLines): EmailLines | null {
+export type Tongue = "en" | "hinglish" | "hindi" | "other";
+export function tongueOf(read: ReadReply): Tongue {
   const language = read.lines?.language.trim() ?? "en";
-  const ours = /^en\b/i.test(language) ? EN : /^hi\b/i.test(language) ? (/\p{Script=Devanagari}/u.test(read.mirror) ? HINDI : HINGLISH) : null;
-  if (ours) return { ...ours, subject: ours.subject[situation], message: ours.message[situation], question: ours.question[situation] };
+  if (/^en\b/i.test(language)) return "en";
+  if (/^hi\b/i.test(language)) return /\p{Script=Devanagari}/u.test(read.mirror) ? "hindi" : "hinglish";
+  return "other";
+}
+
+/** Ours in English, Hinglish and Hindi. In other languages the AI's, if they're usable, or null. */
+export function linesFor(read: ReadReply, theirs?: EmailLines): EmailLines | null {
+  const tongue = tongueOf(read);
+  if (tongue !== "other") return { en: EN, hinglish: HINGLISH, hindi: HINDI }[tongue];
   if (!theirs) return null;
   const usable = Object.values(theirs).every(s => s.trim() && s.length <= 200 && !URL_LIKE.test(s)) && theirs.subject.split("{name}").length === 2;
   return usable ? theirs : null;
@@ -166,11 +127,8 @@ export function usefulEmail(read: ReadReply, parts: EmailParts, lines: EmailLine
   if (parts.moment) blocks.push([lines.moment, parts.moment]);
   if (parts.step) blocks.push([lines.step, parts.step]);
   if (parts.question) blocks.push([lines.question, parts.question]);
-  const html = blocks.map(([label, text]) => {
-    const send = text === parts.step && parts.message ? `<p style="margin:0 0 6px;font-size:17px;line-height:1.5">${esc(lines.message)}</p>\n<p style="margin:0 0 14px;padding:12px 16px;background:#fdeef2;border-radius:16px;font-size:17px;line-height:1.5">${esc(parts.message)}</p>` : "";
-    return `<h2 style="margin:24px 0 6px;font-size:14px;color:#a3174a">${esc(label)}</h2>\n${para(text)}\n${send}`;
-  });
-  const text = blocks.map(([label, body]) => [label, body, ...(body === parts.step && parts.message ? [`${lines.message}\n"${parts.message}"`] : [])].join("\n"));
+  const html = blocks.map(([label, body]) => `<h2 style="margin:24px 0 6px;font-size:14px;color:#a3174a">${esc(label)}</h2>\n${para(body)}`);
+  const text = blocks.map(([label, body]) => `${label}\n${body}`);
   return {
     subject: oneLine(lines.subject.replace("{name}", () => name)),
     text: [name, mirror, ...text, `${lines.coach}: ${COACHING_URL}\n${lines.again}: ${siteUrl}`, lines.why].join("\n\n"),

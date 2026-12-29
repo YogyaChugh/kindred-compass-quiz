@@ -4,7 +4,7 @@ import { GET, handle, type Deps, type View } from "./pattern";
 import { GOODBYE, hear, newChat, NoAnswer, nextReply, toMessages, type Ask } from "./_lib/pattern/turn";
 import { check, directive, enoughTold, isLost, oneQuestion, saidIt, schemaOf, stageOf, trimRead, type ReadReply, type AiReply, type Chat } from "./_lib/pattern/engine";
 import { CAPS, MemoryCounter } from "./_lib/pattern/limits";
-import { connect, haiku, haikuDrafter } from "./_lib/pattern/ai";
+import { connect, EMAIL_MODEL, emailDrafter, haiku } from "./_lib/pattern/ai";
 import { OPENER_OPTIONS } from "./_lib/pattern/opener";
 import type { Mailer, Store } from "./_lib/destinations";
 import { cleanEmail, inboxOf, patternEmail, type EmailLines } from "./_lib/pattern/email";
@@ -475,6 +475,17 @@ describe("emailing the pattern", () => {
     expect((await post({ chat: view!.chat, email: "sam@example.com" }, d)).status).toBe(429);
   });
 
+  it("shows the email instead of sending it on a preview with no sender", async () => {
+    const kept: unknown[] = [];
+    const store: Store = { name: "test", save: async r => { kept.push(r); }, saveChat: async r => { kept.push(r); } };
+    const d = deps({ showEmail: true, store });
+    const { view } = await play(d);
+    expect([view!.canEmail, view!.keepsEmail]).toEqual([true, undefined]);
+    const res = await post({ chat: view!.chat, email: "a@b.co" }, d);
+    expect(await res.json()).toMatchObject({ sent: false, shown: { subject: expect.stringContaining("Your dating pattern:"), html: expect.stringContaining("<h1") } });
+    expect(kept).toEqual([]);
+  });
+
   it("won't send without a real pattern, a sender or a proper address", async () => {
     const { sent, d } = setup();
     const early = await start(d);
@@ -551,29 +562,38 @@ describe("what the email says", () => {
     ...over,
   });
   const good: Draft = {
-    situation: "just_ended",
     names: ["Meera"],
     moment: { text: "It starts when a plan falls through and you say it's fine.", from: ["she kept cancelling plans"] },
-    step: { text: "Before you answer, write down what you'd have liked. Then send only that line.", from: ["I got quiet"] },
-    message: "I was looking forward to it, so I'm a bit gutted. Can we pick another day?",
-    question: { text: "Did they know it bothered me, or did I hope they'd guess?", from: ["I never told Meera it bothered me"] },
+    step: { text: "Write down three times you said it was fine. Next to each one, put what you'd have liked instead.", from: ["I got quiet"] },
+    question: { text: "What do you hope people will guess without you saying it?", from: ["I never told Meera it bothered me"] },
   };
   const write = (d: Draft | Drafter, c = theChat(), r = theRead()) => writeEmail(c, r, "https://quiz.example", typeof d === "function" ? d : async () => d);
   const isPlain = (e: { subject: string }) => e.subject.startsWith("Your dating pattern:");
 
-  it("gives them something to do, fitted to where they are, instead of the pattern again", async () => {
+  it("gives them something to do on their own, instead of the pattern again", async () => {
     const e = await write(good);
-    expect(e.subject).toBe("Waits to be noticed: something for next time");
-    for (const part of [good.moment!.text, good.step!.text, good.message!, good.question!.text, "When there's someone new, you could send:", "https://www.meant2bae.com/coaching", "https://quiz.example"]) expect(e.text).toContain(part);
+    expect(e.subject).toBe("Waits to be noticed: one thing to try this week");
+    for (const part of [good.moment!.text, good.step!.text, good.question!.text, "Something to try on your own", "https://www.meant2bae.com/coaching", "https://quiz.example"]) expect(e.text).toContain(part);
     expect(e.text).not.toContain("say one plain sentence about it early");
     expect(e.html).not.toContain("cancelling");
-    expect((await write({ ...good, situation: "dating_around" })).subject).toBe("Waits to be noticed: what to try on your next date");
+  });
+
+  it("only takes a step they can do without anyone else", async () => {
+    const step = async (text: string, r = theRead()) => (await write({ ...good, step: { text, from: ["I got quiet"] } }, theChat(), r)).text.includes(text);
+    for (const t of ["Text them what you felt.", "Pick one evening, then tell a friend about it.", "Ask your partner how they saw it.", "Next time you see her, stay a little longer."]) expect([t, await step(t)]).toEqual([t, false]);
+    for (const t of ["Count how often you wanted to text them today.", "Ask yourself what you wanted, and write it down."]) expect([t, await step(t)]).toEqual([t, true]);
+    const hinglish = theRead({ mirror: "Shayad tum chup ho jaate ho.", lines: { language: "hi-Latn", because: "", ask: "", yes: "", no: "" } });
+    expect(await step("Aaj raat usko message karo ki tumhe kya laga.", hinglish)).toBe(false);
+    expect(await step("Aaj raat likho ki tum kab chup hue.", hinglish)).toBe(true);
+    // The small model slipping into English.
+    expect(await step("Write down when you got quiet this week.", hinglish)).toBe(false);
   });
 
   it("leaves a part out rather than send one they never backed, or one that breaks a rule", async () => {
     const bad: [string, Partial<Draft>][] = [
       ["made up", { moment: { text: "It starts on Sunday evenings.", from: ["every Sunday I feel low"] } }],
       ["a name", { moment: { text: "It starts when Meera cancels.", from: ["she kept cancelling plans"] } }],
+      ["a name it didn't list", { names: [], moment: { text: "It starts when Meera cancels.", from: ["she kept cancelling plans"] } }],
       ["sides", { moment: { text: "She cancelled, and that wasn't your fault.", from: ["she kept cancelling plans"] } }],
       ["swearing", { moment: { text: "It starts when plans go to shit.", from: ["she kept cancelling plans"] } }],
       ["a link", { moment: { text: "Read more at www.example.com when it starts.", from: ["she kept cancelling plans"] } }],
@@ -611,10 +631,11 @@ describe("what the email says", () => {
 
   it("writes the lines around it in their language", async () => {
     const lines = (language: string) => ({ language, because: "", ask: "", yes: "", no: "" });
-    expect((await write(good, theChat(), theRead({ lines: lines("hi-Latn") }))).text).toContain("Us pal mein kya karna hai");
-    expect((await write(good, theChat(), theRead({ mirror: "शायद तुम चुप हो जाते हो।", lines: lines("hi") }))).text).toContain("उस पल में क्या करना है");
+    const only = (text: string): Draft => ({ names: [], moment: null, step: { text, from: ["I got quiet"] }, question: null });
+    expect((await write(only("Aaj raat likho ki tum kab chup hue."), theChat(), theRead({ lines: lines("hi-Latn") }))).text).toContain("Khud se try karne ke liye");
+    expect((await write(only("आज रात लिखो कि तुम कब चुप हुए।"), theChat(), theRead({ mirror: "शायद तुम चुप हो जाते हो।", lines: lines("hi") }))).text).toContain("ख़ुद से आज़माने के लिए");
     const es = theRead({ lines: lines("es") });
-    const ours: EmailLines = { subject: "{name}: algo para probar", moment: "El momento", step: "Qué hacer", message: "Podrías mandar:", question: "Después, pregúntate", coach: "Habla con un coach", again: "Otro chat", why: "Te llegó porque escribieron esta dirección." };
+    const ours: EmailLines = { subject: "{name}: algo para probar", moment: "El momento", step: "Qué hacer", question: "Después, pregúntate", coach: "Habla con un coach", again: "Otro chat", why: "Te llegó porque escribieron esta dirección." };
     expect((await write({ ...good, lines: ours }, theChat(), es)).subject).toBe("Waits to be noticed: algo para probar");
     // Lines we can't use would leave half the email in another language.
     expect(isPlain(await write({ ...good, lines: { ...ours, subject: "no name" } }, theChat(), es))).toBe(true);
@@ -778,24 +799,24 @@ describe("what the AI is told", () => {
     expect(body.system[1].text).toContain("asked 1 of at most 10");
   });
 
-  it("drafts the email through OpenRouter too, in one attempt", async () => {
-    vi.stubGlobal("navigator", undefined);
-    const sent: Record<string, unknown>[] = [];
-    const draft: Draft = { situation: "unclear", names: [], moment: null, step: null, message: null, question: null };
-    const ai = connect({ OPENROUTER_API_KEY: "sk-or-test" })!.withOptions({
-      fetch: async (_url, init) => {
-        sent.push(JSON.parse(String(init?.body)));
-        if (sent.length > 1) return new Response("{}", { status: 500 });
-        const message = { id: "m", type: "message", role: "assistant", model: "x", stop_reason: "end_turn", content: [{ type: "text", text: JSON.stringify(draft) }], usage: {} };
-        return new Response(JSON.stringify(message), { headers: { "content-type": "application/json" } });
-      },
-    });
+  it("has a small model draft the email, only with hosts that don't collect it", async () => {
+    const sent: { url: string; auth: string | null; body: Record<string, unknown> }[] = [];
+    const draft: Draft = { names: [], moment: null, step: null, question: null };
+    const answers = [draft, "sorry", draft].map((a, i) => ({ finish_reason: i === 2 ? "length" : "stop", message: { content: i === 0 ? `\`\`\`json\n${JSON.stringify(a)}\n\`\`\`` : JSON.stringify(a) } }));
+    const f = async (url: string, init: RequestInit) => {
+      sent.push({ url, auth: new Headers(init.headers).get("authorization"), body: JSON.parse(String(init.body)) });
+      const choice = answers[sent.length - 1];
+      return new Response(JSON.stringify({ choices: choice ? [choice] : [] }), { status: choice ? 200 : 503 });
+    };
+    expect(emailDrafter({})).toBeNull();
+    const write = emailDrafter({ OPENROUTER_API_KEY: "sk-or-test" }, f as typeof fetch)!;
     const chat = newChat("c", 0);
     hear(chat, "single");
     const theRead = read().reply as ReadReply;
-    expect(await haikuDrafter(ai)(chat, theRead)).toEqual(draft);
-    expect(sent[0]).toMatchObject({ model: "anthropic/claude-haiku-5.5", output_config: { format: { type: "json_schema" } } });
-    await expect(haikuDrafter(ai)(chat, theRead)).rejects.toThrow();
-    expect(sent.length).toBe(2);
+    expect(await write(chat, theRead)).toEqual(draft);
+    expect(sent[0]).toMatchObject({ url: "https://openrouter.ai/api/v1/chat/completions", auth: "Bearer sk-or-test", body: { model: EMAIL_MODEL, provider: { data_collection: "deny", require_parameters: true }, response_format: { type: "json_schema", json_schema: { strict: true, schema: { required: ["names", "moment", "step", "question"] } } } } });
+    // Not the form, cut off, and refused.
+    for (let i = 0; i < 3; i++) await expect(write(chat, theRead)).rejects.toThrow();
+    expect(sent.length).toBe(4);
   });
 });

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { OPENER, OPENER_OPTIONS } from "../../api/_lib/pattern/opener";
-import { ChatError, emailFromServer, sendToServer, settingsFromServer, type GetSettings, type Reply, type Send, type SendEmail } from "@/lib/patternApi";
+import { ChatError, emailFromServer, sendToServer, settingsFromServer, type GetSettings, type Reply, type Send, type SendEmail, type ShownEmail } from "@/lib/patternApi";
 import { loadChat, loadDraft, patternText, saveChat, saveDraft, type Line, type Saved } from "@/lib/savedChat";
 import "./PatternChat.css";
 
@@ -29,11 +29,12 @@ function download(text: string) {
 }
 
 /** What they can do with their pattern. Shown once they have it, and never in the way of it. */
-const Keep = ({ text, onSave, onEmail, onAgain, keeps }: { text: string; onSave: (text: string) => void; onEmail?: (email: string) => Promise<void>; onAgain?: () => void; keeps?: boolean }) => {
+const Keep = ({ text, onSave, onEmail, onAgain, keeps }: { text: string; onSave: (text: string) => void; onEmail?: (email: string) => ReturnType<SendEmail>; onAgain?: () => void; keeps?: boolean }) => {
   const [asking, setAsking] = useState(false);
   const [email, setEmail] = useState("");
   const [state, setState] = useState<"" | "sending" | "sent">("");
   const [error, setError] = useState("");
+  const [shown, setShown] = useState<ShownEmail | null>(null);
   const form = useRef<HTMLFormElement>(null);
 
   useEffect(() => {
@@ -46,8 +47,9 @@ const Keep = ({ text, onSave, onEmail, onAgain, keeps }: { text: string; onSave:
     setState("sending");
     setError("");
     try {
-      await onEmail(email.trim());
-      setState("sent");
+      const instead = await onEmail(email.trim());
+      setShown(instead ?? null);
+      setState(instead ? "" : "sent");
       setAsking(false);
     } catch (err) {
       setState("");
@@ -75,6 +77,13 @@ const Keep = ({ text, onSave, onEmail, onAgain, keeps }: { text: string; onSave:
       )}
       {state === "sending" && <p role="status">Writing it from your chat. This can take a few seconds.</p>}
       {state === "sent" && <p role="status">Sent. Check your inbox.</p>}
+      {shown && (
+        <div className="pc-mail">
+          <p role="status">This is a preview, so nothing was sent. The email they'd get:</p>
+          <p>{shown.subject}</p>
+          <iframe title="The email" sandbox="" srcDoc={shown.html} />
+        </div>
+      )}
       {error && <p className="pc-error" role="alert">{error}</p>}
     </div>
   );

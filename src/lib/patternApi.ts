@@ -31,7 +31,9 @@ export class ChatError extends Error {
 export type Reply = View;
 /** `noticed`: the page told them the chat is saved, so the server may save it. */
 export type Send = (text: string, chat?: string, noticed?: boolean) => Promise<Reply>;
-export type SendEmail = (email: string, chat?: string, noticed?: boolean) => Promise<void>;
+/** Previews with no sender set up show the email instead of sending it. */
+export type ShownEmail = { subject: string; html: string };
+export type SendEmail = (email: string, chat?: string, noticed?: boolean) => Promise<ShownEmail | void>;
 /** Whether the server saves chats. False whenever it can't tell. */
 export type GetSettings = () => Promise<{ saves: boolean }>;
 
@@ -59,7 +61,8 @@ async function post(body: Record<string, unknown>) {
 
 export const sendToServer: Send = (text, chat, noticed) => post({ text, chat, ...(noticed ? { noticed: true } : {}) });
 export const emailFromServer: SendEmail = async (email, chat, noticed) => {
-  await post({ email, chat, ...(noticed ? { noticed: true } : {}) });
+  const { shown } = await post({ email, chat, ...(noticed ? { noticed: true } : {}) });
+  return shown;
 };
 export const settingsFromServer: GetSettings = async () => {
   try {

@@ -51,7 +51,8 @@ chat then says it's full for today until midnight UTC. A firewall rule (below) s
 The conversation is kept in the visitor's own browser (`localStorage`, `src/lib/savedChat.ts`),
 so they can close the page and carry on for up to 7 days. A chat that turned to someone's safety is
 forgotten there straight away. The page sends the conversation with each message, signed so it can't
-be edited. It is passed through OpenRouter to Claude to write the reply.
+be edited. It is passed through OpenRouter to Claude to write the reply. If they ask for the email, the chat
+is also passed through OpenRouter to a company hosting Gemma, the small model that writes it.
 
 When the Supabase settings are in Vercel (`LEAD_STORE=supabase`, see `docs/lead-magnet.md`), the
 chat is also saved by Meant2Bae, in the `kindred_compass_chats` table:
@@ -139,22 +140,27 @@ contain the pattern and advice drawn from the chat, but no quotes from it. When 
 ### What the email says
 
 It doesn't repeat what they just read. After the pattern's name and one line on it, it has up to three parts
-from their own chat: the moment to watch for, what to do in it (with a text they could send), and a question
-to ask themselves afterwards. Then links to coaching and a new chat. The subject and headings fit where they
-are: just ended something, seeing someone, dating around or not dating.
+from their own chat: the moment to watch for, something to try on their own, and a question to think about.
+Each has to work for someone who isn't seeing anyone, so it never asks them to text, call or meet a person.
+Then links to coaching and a new chat.
 
-The AI drafts the parts when someone asks for the email (`emailDraft.ts`), and the server checks each one:
+A small open model, Gemma 4 26B, drafts the parts when someone asks for the email (`EMAIL_MODEL` in `ai.ts`,
+the instructions in `emailDraft.ts`). It uses the same OpenRouter key as the chat, which stays on Haiku. Only
+hosts that don't collect what they're sent are allowed. The server checks each part:
 
 - It must rest on words they really typed. The quote is only checked, never shown.
 - No names of other people, swearing, intimate words, links or phone numbers, no judging or taking sides, and
   nothing that repeats what was on their screen.
+- The step is something they can do alone, and every part is in the language of the pattern.
 
 A part that fails is sent back once, then left out. If neither the moment nor the step is left, or the AI
 doesn't answer within 20 seconds, the plain email with the pattern goes out. So the email never waits on the
 AI for longer than that, and never gets lost because of it. A chat that ended on the safety check offers no email.
 
-It takes one more AI call per email asked for, two at most, at an estimated tenth of a cent each. The fixed
-lines are ours in English, Hinglish and Hindi. In other languages the AI writes them.
+It takes one more AI call per email asked for, two at most. At $0.04 to $0.15 per million tokens in and $0.22 to
+$0.60 out (OpenRouter, December 2026), a thousand emails are estimated at under a dollar. The fixed lines are ours in English, Hinglish and Hindi. In other languages the AI writes them.
+
+On a Vercel preview with no sender set up, "Email it to me" shows the email on the page and sends nothing.
 
 ## No made-up answers
 
@@ -181,5 +187,5 @@ Changing the key ends chats that are under way, because the key also signs them.
 Vercel's free Hobby plan is technically enough, but its terms allow only personal or non-commercial
 use, so a business site needs Pro.
 
-Answers go through OpenRouter to the company running Claude to get a reply, so the privacy notice
-should say so before launch. OpenRouter doesn't keep prompts unless logging is turned on in its settings.
+Answers go through OpenRouter to the company running Claude to get a reply, and to a company hosting Gemma
+when someone asks for the email, so the privacy notice should say so before launch. OpenRouter doesn't keep prompts unless logging is turned on in its settings.

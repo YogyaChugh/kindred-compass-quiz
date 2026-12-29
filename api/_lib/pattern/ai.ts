@@ -1,5 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
+import { z } from "zod/v4";
 import { SYSTEM_PROMPT } from "./rules.js";
 import { CAPS } from "./limits.js";
 import { schemaOf, stageOf, type AiReply } from "./engine.js";
@@ -40,19 +41,41 @@ export function haiku(client: Anthropic): Ask {
   };
 }
 
-/** Drafts the email parts. One attempt, because there is a plain email to fall back on. */
-export function haikuDrafter(client: Anthropic): Drafter {
+/**
+ * The email is a few short lines, so a small open model writes it, not the one the chat runs on.
+ * It goes through the same OpenRouter key.
+ */
+export const EMAIL_MODEL = "google/gemma-4-26b-a4b-it";
+
+/** Drafts the email parts in one attempt. Null without a key, and then the plain email goes out. */
+export function emailDrafter(env: Record<string, string | undefined>, f: typeof fetch = fetch): Drafter | null {
+  const key = env.OPENROUTER_API_KEY;
+  if (!key) return null;
   return async (chat, read, note, ms = CAPS.emailMs) => {
-    const request = {
-      model: MODEL,
-      max_tokens: 4000,
-      system: [{ type: "text" as const, text: draftPrompt(read) }],
-      messages: [{ role: "user" as const, content: draftInput(chat, read) + (note ? `\n\nYour last try had problems. Fix them, or leave that part out: ${note}` : "") }],
-      output_config: { effort: "medium" as const, format: zodOutputFormat(draftSchema(read)) },
-      provider: { order: ["anthropic"] },
-    } satisfies Anthropic.MessageCreateParamsNonStreaming & { provider: unknown };
-    const res = await client.messages.parse(request, { timeout: Math.min(CAPS.emailAttemptMs, ms), maxRetries: 0, signal: AbortSignal.timeout(ms) });
-    if (res.stop_reason !== "end_turn" || !res.parsed_output) throw new NoAnswer(`stopped: ${res.stop_reason}`);
-    return res.parsed_output;
+    const { $schema: _, ...schema } = z.toJSONSchema(draftSchema(read));
+    const res = await f("https://openrouter.ai/api/v1/chat/completions", {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${key}` },
+      body: JSON.stringify({
+        model: EMAIL_MODEL,
+        max_tokens: 1500,
+        temperature: 0.7,
+        reasoning: { enabled: false },
+        messages: [
+          { role: "system", content: draftPrompt(read) },
+          { role: "user", content: draftInput(chat, read) + (note ? `\n\nYour last try had problems. Fix them, or leave that part out: ${note}` : "") },
+        ],
+        response_format: { type: "json_schema", json_schema: { name: "email_parts", strict: true, schema } },
+        // Many companies host this model. Only ones that don't collect what's sent, and that can fill in our form.
+        provider: { data_collection: "deny", require_parameters: true, sort: "latency" },
+      }),
+      signal: AbortSignal.timeout(Math.min(CAPS.emailAttemptMs, ms)),
+    });
+    if (!res.ok) throw new NoAnswer(`email model: ${res.status}`);
+    const choice = (await res.json())?.choices?.[0];
+    const text = choice?.message?.content;
+    if (choice?.finish_reason !== "stop" || typeof text !== "string") throw new NoAnswer(`email model stopped: ${choice?.finish_reason}`);
+    // Some hosts wrap the form in a code block.
+    return draftSchema(read).parse(JSON.parse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1)));
   };
 }

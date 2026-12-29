@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import Anthropic from "@anthropic-ai/sdk";
-import { connect, haiku, haikuDrafter } from "./_lib/pattern/ai.js";
+import { connect, haiku, emailDrafter } from "./_lib/pattern/ai.js";
 import { applyReply, hear, newChat, nextReply, type Ask, type Said } from "./_lib/pattern/turn.js";
 import { soundsUnsafe, SUPPORT_TEXT, type Chat } from "./_lib/pattern/engine.js";
 import { CAPS, EMAIL_CAPS, MemoryCounter, rateLimits } from "./_lib/pattern/limits.js";
@@ -49,6 +49,8 @@ export interface Deps {
   draft?: Drafter | null;
   /** Null when no email sender is set up. */
   mailer?: Mailer | null;
+  /** On a Vercel preview with no sender: the page shows the email, and nothing is sent or kept. */
+  showEmail?: boolean;
   /** Null when addresses aren't kept. */
   store?: Store | null;
   now: () => number;
@@ -111,7 +113,7 @@ export async function handle(request: Request, deps: Deps): Promise<Response> {
       const chat = open<Chat>(body.chat, secret);
       if (!chat?.read) throw new Stop(400, "bad_chat");
       if (now() - chat.startedAt > CAPS.chatDays * DAY * 1000) throw new Stop(410, "chat_expired");
-      if (!deps.mailer) throw new Stop(503, "no_email");
+      if (!deps.mailer && !deps.showEmail) throw new Stop(503, "no_email");
       const email = cleanEmail(body.email);
       if (!email) throw new Stop(400, "bad_email");
       const caps: [string, number][] = [
@@ -124,6 +126,7 @@ export async function handle(request: Request, deps: Deps): Promise<Response> {
         if (counter.add(key, CAPS.chatDays * DAY) > cap) throw new Stop(429, "email_limit");
       }
       const site = (env.SITE_URL || url.origin).replace(/\/+$/, "");
+      if (!deps.mailer) return json({ sent: false, shown: await writeEmail(chat, chat.read, site, deps.draft ?? null) });
       // Keeping the address must never stop the email, so a failed save is only logged.
       const keeping = deps.store
         ? Promise.all([
@@ -184,7 +187,7 @@ export async function handle(request: Request, deps: Deps): Promise<Response> {
         };
         await quietly(store!.saveChat(record), SAVE_WAIT_MS, "the chat");
       }
-      const view: View = said.support ? said : { ...said, chat: seal(chat, secret), ...(chat.read && deps.mailer ? { canEmail: true, ...(deps.store ? { keepsEmail: true } : {}) } : {}) };
+      const view: View = said.support ? said : { ...said, chat: seal(chat, secret), ...(chat.read && (deps.mailer || deps.showEmail) ? { canEmail: true, ...(deps.store && deps.mailer ? { keepsEmail: true } : {}) } : {}) };
       return json(view, 200, headers);
     };
     if (body.chat !== undefined) return await reply();
@@ -223,7 +226,8 @@ const memory = new MemoryCounter();
 export function POST(request: Request): Promise<Response> {
   const env = process.env as Env;
   const ai = connect(env);
-  return handle(request, { env, counter: memory, secret: pickSecret(env), ask: ai && haiku(ai), draft: ai && haikuDrafter(ai), mailer: pickMailer(env), store: pickStore(env), now: Date.now });
+  const mailer = pickMailer(env);
+  return handle(request, { env, counter: memory, secret: pickSecret(env), ask: ai && haiku(ai), draft: emailDrafter(env), mailer, showEmail: !mailer && env.VERCEL_ENV === "preview", store: pickStore(env), now: Date.now });
 }
 
 /** Whether chats are saved, so the page can tell the visitor before they type. */
