@@ -9,9 +9,9 @@ All three use the same questions, results and email step (`src/lib/useQuiz.ts`,
 | --- | --- | --- |
 | `/v1` | Editorial | Paper and big serif type. One line per screen, answers as a plain numbered list, result as a pull quote. |
 | `/v2` | Conversation | A short text thread. Meant2Bae asks, you tap replies, the result arrives as a message and the email goes in the reply box. |
-| `/v3` | Card | Same-size answer tiles, one question at a time. The pattern and what it means show together on one wine card, with the email box right under it. Chosen on Dec 23 and shown at `/` too, in the colours of the design before the versions. |
+| `/v3` | Card | Same-size answer tiles, one question at a time. The pattern and what it means show together on one wine card, with the email box right under it. Chosen on Dec 23, in the colours of the design before the versions. |
 
-`/` is the Card design. `/versions` lists the three. `/quiz` goes to `/`. `/chat` is the original AI chat, switched off on previews.
+`/` is the pattern chat (see `docs/pattern-chat.md`); the Card quiz is at `/v3`. `/versions` lists the three. `/quiz` goes to `/v3`. `/chat` is the original AI chat, switched off unless its own Supabase settings are there.
 
 There is no tick box. The email is asked for only to send the visitor their read, so it
 must not be used for newsletters or marketing.
@@ -42,12 +42,12 @@ chat itself is saved as it goes, once the page has told the visitor so; see
 | --- | --- | --- |
 | `MAIL_PROVIDER` | `gmail` | No |
 | `GMAIL_EMAIL` | the Gmail address the readiness quiz sends from | No |
-| `GMAIL_APP_PASSWORD` | a Google app password for that account (Google Account → Security → App passwords; needs 2-step verification). Not the normal password | Yes |
+| `GMAIL_APP_PASSWORD` | a Google app password for that account (https://myaccount.google.com/apppasswords; needs 2-Step Verification, and some work accounts don't offer it). Not the normal password | Yes |
 | `MAIL_FROM_NAME` | optional; default "Teja from Meant2Bae" | No |
 | `MAIL_REPLY_TO` | optional; where replies should go | No |
 | `LEAD_STORE` | `supabase` | No |
-| `SUPABASE_URL` | the project's URL, `https://<project>.supabase.co` (Project Settings → API) | No |
-| `SUPABASE_SERVICE_ROLE_KEY` | the project's service role key (Project Settings → API). Server only, never in the page | Yes |
+| `SUPABASE_URL` | the project's URL, `https://<project>.supabase.co` (Project Settings → Data API, or the Connect button) | No |
+| `SUPABASE_SECRET_KEY` | a secret key, `sb_secret_...` (Project Settings → API Keys → Secret keys). Server only, never in the page. The older `SUPABASE_SERVICE_ROLE_KEY` still works | Yes |
 | `LEADS_TABLE`, `CHATS_TABLE` | optional; only if you named the tables something else | No |
 | `SITE_URL` | optional; the site's address for links in emails, defaults to the site itself | No |
 

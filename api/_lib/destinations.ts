@@ -6,7 +6,7 @@ import { sendMail, type SmtpOptions } from "./smtp.js";
  * Where a lead is kept and how the read is emailed. Both are picked by server settings
  * (environment variables on Vercel), so they can be swapped without touching the page.
  *
- *   LEAD_STORE=supabase   SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, LEADS_TABLE (default
+ *   LEAD_STORE=supabase   SUPABASE_URL, SUPABASE_SECRET_KEY (or the older SUPABASE_SERVICE_ROLE_KEY), LEADS_TABLE (default
  *                         "kindred_compass_emails") and CHATS_TABLE (default "kindred_compass_chats"),
  *                         both made by supabase/kindred_compass_emails.sql
  *   MAIL_PROVIDER=gmail   GMAIL_EMAIL, GMAIL_APP_PASSWORD, MAIL_FROM_NAME (default
@@ -72,18 +72,20 @@ export interface Mailer {
 export function pickStore(env: Env, f: Fetch = fetch): Store | null {
   if (env.LEAD_STORE !== "supabase") return null;
   const url = env.SUPABASE_URL?.replace(/\/+$/, "");
-  const key = env.SUPABASE_SERVICE_ROLE_KEY;
+  const key = (env.SUPABASE_SECRET_KEY || env.SUPABASE_SERVICE_ROLE_KEY)?.trim();
   const table = env.LEADS_TABLE || DEFAULT_TABLE;
   const chats = env.CHATS_TABLE || DEFAULT_CHATS_TABLE;
   const name = /^[a-z_][a-z0-9_]{0,62}$/;
   if (!url || !key || !name.test(table) || !name.test(chats)) return null;
+  // New keys (sb_secret_...) aren't JWTs, so Supabase wants them on apikey alone.
+  // The older service_role key is a JWT and goes on both headers.
+  const auth: Record<string, string> = key.startsWith("sb_") ? { apikey: key } : { apikey: key, authorization: `Bearer ${key}` };
   // One row per key: a repeat updates only the columns sent.
   const upsert = async (into: string, onConflict: string, row: Record<string, unknown>) => {
     const res = await f(`${url}/rest/v1/${into}?on_conflict=${onConflict}`, {
       method: "POST",
       headers: {
-        apikey: key,
-        authorization: `Bearer ${key}`,
+        ...auth,
         "content-type": "application/json",
         prefer: "resolution=merge-duplicates,return=minimal",
       },

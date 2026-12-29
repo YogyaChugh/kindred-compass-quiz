@@ -1,1 +1,4 @@
+# Used only by the Supabase CLI for the original Lovable project behind /chat.
+# The live site doesn't read it. To use the CLI with another project, change the id
+# or run `supabase link --project-ref <ref>`.
 project_id = "commlxqmufmgzapclzuu"
