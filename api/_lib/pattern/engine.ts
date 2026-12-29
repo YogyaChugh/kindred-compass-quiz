@@ -184,17 +184,17 @@ export function saidIt(quote: string, chat: Chat): boolean {
   return [...chat.turns.map(t => (tapped(t) || isLost(t) ? "" : t.answer ?? "")), ...chat.after.map(a => a.you)].some(a => ` ${words(a)} `.includes(` ${q} `));
 }
 
-const BANNED = /\b(journey|you deserve|that's valid|leagues?|anxious attachment|avoidant|attachment style|trauma|narcissis\w*)\b/i;
+export const BANNED = /\b(journey|you deserve|that's valid|leagues?|anxious attachment|avoidant|attachment style|trauma|narcissis\w*)\b/i;
 
 /** "Was it him or you?" hands them the answers, like options would. */
 const EITHER_OR = /\bor (?!so\b|two\b|less\b|more\b|not\b)[^.?!]*\?/i;
 /** Saying who was right or to blame. We only heard one side. */
-const TAKES_SIDES =
+export const TAKES_SIDES =
   /\b(wasn't|isn't|weren't|aren't|not) (yours to|your fault|on you|your (job|doing|responsibility))\b|\bthat weren't yours\b|\byou weren't (imagining|wrong|crazy|paranoid|overreacting)\b|\byou were right\b|\b(gut|hunch(es)?|instincts?|radar)('s| is| was| were) (right|working|spot on|onto something)\b/i;
 /** A verdict on someone. As a quote it would read as ours. */
-const VERDICT = /\b(manipulat\w*|controlling|toxic|abus\w*|gasl\w*|narcissis\w*|psycho\w*|liar|selfish|cruel|evil)\b/i;
+export const VERDICT = /\b(manipulat\w*|controlling|toxic|abus\w*|gasl\w*|narcissis\w*|psycho\w*|liar|selfish|cruel|evil)\b/i;
 const NO_SIDES = "Don't say who was right, wrong or to blame, even kindly. Stay with what this person does, as a maybe.";
-const straight = (s: string) => s.replace(/[‘’]/g, "'");
+export const straight = (s: string) => s.replace(/[‘’]/g, "'");
 
 /** Our lines in English, and as a fallback when the AI's aren't usable. */
 export const ENGLISH = {

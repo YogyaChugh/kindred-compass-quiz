@@ -1,11 +1,12 @@
 import { randomUUID } from "node:crypto";
 import Anthropic from "@anthropic-ai/sdk";
-import { connect, haiku } from "./_lib/pattern/ai.js";
+import { connect, haiku, haikuDrafter } from "./_lib/pattern/ai.js";
 import { applyReply, hear, newChat, nextReply, type Ask, type Said } from "./_lib/pattern/turn.js";
 import { soundsUnsafe, SUPPORT_TEXT, type Chat } from "./_lib/pattern/engine.js";
 import { CAPS, EMAIL_CAPS, MemoryCounter, rateLimits } from "./_lib/pattern/limits.js";
 import { pickMailer, pickStore, type Mailer, type Store } from "./_lib/destinations.js";
-import { cleanEmail, inboxOf, patternEmail } from "./_lib/pattern/email.js";
+import { cleanEmail, inboxOf } from "./_lib/pattern/email.js";
+import { writeEmail, type Drafter } from "./_lib/pattern/emailDraft.js";
 import { fingerprint, open, pickSecret, seal } from "./_lib/pattern/token.js";
 import { quietly, statusOf, transcriptOf } from "./_lib/pattern/record.js";
 
@@ -13,7 +14,7 @@ import { quietly, statusOf, transcriptOf } from "./_lib/pattern/record.js";
  * POST /api/pattern: the dating pattern chat.
  *   { text }        their reply to the opener, which starts a chat
  *   { text, chat }  everything they say after that
- *   { email, chat }  emails them the pattern they were given, and keeps the address with the
+ *   { email, chat }  emails them something to do with their pattern, and keeps the address with the
  *                    pattern's name when a store is set
  * `chat` is the signed token from the previous reply. Every reply is a View.
  *
@@ -44,6 +45,8 @@ export interface Deps {
   secret: string | null;
   /** Null when no AI is connected. */
   ask: Ask | null;
+  /** Writes the useful part of the email. Without it the plain one goes out. */
+  draft?: Drafter | null;
   /** Null when no email sender is set up. */
   mailer?: Mailer | null;
   /** Null when addresses aren't kept. */
@@ -134,7 +137,7 @@ export async function handle(request: Request, deps: Deps): Promise<Response> {
             })
         : Promise.resolve(false);
       try {
-        await deps.mailer.send(email, patternEmail(chat.read, site));
+        await deps.mailer.send(email, await writeEmail(chat, chat.read, site, deps.draft ?? null));
       } catch {
         await keeping;
         console.error("pattern chat: the email sender failed");
@@ -220,7 +223,7 @@ const memory = new MemoryCounter();
 export function POST(request: Request): Promise<Response> {
   const env = process.env as Env;
   const ai = connect(env);
-  return handle(request, { env, counter: memory, secret: pickSecret(env), ask: ai && haiku(ai), mailer: pickMailer(env), store: pickStore(env), now: Date.now });
+  return handle(request, { env, counter: memory, secret: pickSecret(env), ask: ai && haiku(ai), draft: ai && haikuDrafter(ai), mailer: pickMailer(env), store: pickStore(env), now: Date.now });
 }
 
 /** Whether chats are saved, so the page can tell the visitor before they type. */

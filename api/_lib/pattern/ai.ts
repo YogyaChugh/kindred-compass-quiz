@@ -4,6 +4,7 @@ import { SYSTEM_PROMPT } from "./rules.js";
 import { CAPS } from "./limits.js";
 import { schemaOf, stageOf, type AiReply } from "./engine.js";
 import { NoAnswer, toMessages, type Ask } from "./turn.js";
+import { draftInput, draftPrompt, draftSchema, type Drafter } from "./emailDraft.js";
 
 const MODEL = "anthropic/claude-haiku-5.5";
 
@@ -36,5 +37,22 @@ export function haiku(client: Anthropic): Ask {
     const res = await client.messages.parse(request, { timeout: Math.min(attempt, ms), signal: AbortSignal.timeout(ms) });
     if (res.stop_reason !== "end_turn" || !res.parsed_output) throw new NoAnswer(`stopped: ${res.stop_reason}`);
     return res.parsed_output as AiReply;
+  };
+}
+
+/** Drafts the email parts. One attempt, because there is a plain email to fall back on. */
+export function haikuDrafter(client: Anthropic): Drafter {
+  return async (chat, read, note, ms = CAPS.emailMs) => {
+    const request = {
+      model: MODEL,
+      max_tokens: 4000,
+      system: [{ type: "text" as const, text: draftPrompt(read) }],
+      messages: [{ role: "user" as const, content: draftInput(chat, read) + (note ? `\n\nYour last try had problems. Fix them, or leave that part out: ${note}` : "") }],
+      output_config: { effort: "medium" as const, format: zodOutputFormat(draftSchema(read)) },
+      provider: { order: ["anthropic"] },
+    } satisfies Anthropic.MessageCreateParamsNonStreaming & { provider: unknown };
+    const res = await client.messages.parse(request, { timeout: Math.min(CAPS.emailAttemptMs, ms), maxRetries: 0, signal: AbortSignal.timeout(ms) });
+    if (res.stop_reason !== "end_turn" || !res.parsed_output) throw new NoAnswer(`stopped: ${res.stop_reason}`);
+    return res.parsed_output;
   };
 }

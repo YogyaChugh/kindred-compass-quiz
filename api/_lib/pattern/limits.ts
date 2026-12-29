@@ -21,6 +21,9 @@ export const CAPS = {
   attemptMs: 10_000,
   /** Writing the pattern takes longer than asking a question. */
   readAttemptMs: 15_000,
+  /** Writing the email someone asked for, second try included. After this the plain one goes out. */
+  emailMs: 20_000,
+  emailAttemptMs: 12_000,
   /** With less than this left there is no point in starting another. */
   minAttemptMs: 3_000,
   /** How long someone can come back to a chat. The browser forgets it after this too. */

@@ -73,6 +73,7 @@ const Keep = ({ text, onSave, onEmail, onAgain, keeps }: { text: string; onSave:
           </p>
         </form>
       )}
+      {state === "sending" && <p role="status">Writing it from your chat. This can take a few seconds.</p>}
       {state === "sent" && <p role="status">Sent. Check your inbox.</p>}
       {error && <p className="pc-error" role="alert">{error}</p>}
     </div>
