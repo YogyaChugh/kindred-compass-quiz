@@ -123,6 +123,26 @@ replies count for nothing. If there still isn't enough after question 10, or nex
 question 6, the chat says so honestly, gives no pattern and offers a new chat. The numbers are
 `storyWords`, `minStories` and `minWords` in `limits.ts`.
 
+## When it asks more, and when it moves on
+
+From the team's test on 28 December: the chat kept asking how they felt in other words, even after "I don't know".
+
+- **Two questions about one moment.** One to open it and one that takes the story forward. Then it goes to another
+  person, another time or how something started.
+- **Feelings are one question, however it's worded.** "How did that feel?", "What was going through your head?" and
+  "Why do you think you did that?" count as the same. At most twice a chat (`maxFeelings` in `limits.ts`), about two
+  different moments, never two questions in a row.
+- **"I don't know" is an answer.** The chat leaves that moment. If the question was about feelings, it doesn't ask
+  about feelings again in that chat. "i dont know how i felt" and "pata nahi kaisa laga" count too.
+- **"You already asked me that"** gets a short sorry and something new.
+
+The AI is told this in WHEN TO ASK MORE, AND WHEN TO MOVE ON in `rules.ts`, and before each question the server tells
+it what's off limits now (`mustMoveOn` and `noMoreFeelings` in `engine.ts`). The AI also says with each question
+whether it asks for facts or feelings and whether it stays on the same moment. A question that breaks the rule, or
+repeats an earlier one in other words (`sameAsk`), is sent back once. If the second try breaks it too, that one goes out, because a
+repeat is better than no reply. The wording checks know English, Hinglish and Hindi. For other languages they rely on
+what the AI says about its own question.
+
 ## Other languages
 
 The AI answers in the visitor's language and writes the lines and buttons around the pattern in it too.

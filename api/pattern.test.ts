@@ -1,8 +1,8 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GET, handle, type Deps, type View } from "./pattern";
-import { GOODBYE, hear, newChat, NoAnswer, nextReply, toMessages, type Ask } from "./_lib/pattern/turn";
-import { check, directive, enoughTold, isLost, oneQuestion, saidIt, schemaOf, stageOf, trimRead, type ReadReply, type AiReply, type Chat } from "./_lib/pattern/engine";
+import { applyReply, GOODBYE, hear, newChat, NoAnswer, nextReply, toMessages, type Ask } from "./_lib/pattern/turn";
+import { asksFeelings, check, directive, enoughTold, isLost, mustMoveOn, noMoreFeelings, oneQuestion, sameAsk, saidIt, schemaOf, stageOf, trimRead, type ReadReply, type AiReply, type Chat } from "./_lib/pattern/engine";
 import { CAPS, MemoryCounter } from "./_lib/pattern/limits";
 import { connect, haiku } from "./_lib/pattern/ai";
 import { OPENER_OPTIONS } from "./_lib/pattern/opener";
@@ -33,7 +33,7 @@ afterEach(() => {
 const ask = (n: number, people = 2): AiReply => ({
   people: Array.from({ length: people }, (_, i) => ({ who: `person ${i}`, what_happened: "x" })),
   insult_to: "nobody",
-  reply: { kind: "question", text: `Question number ${n}?`, follow_up: false },
+  reply: { kind: "question", text: `Question number ${n}?`, follow_up: false, asks: "facts" },
 });
 const read = (quotes = ["I just went flat", "she got keen"]): AiReply => ({
   people: [],
@@ -195,7 +195,7 @@ describe("options", () => {
   });
 
   it("sends back a question that offers answers in its wording", () => {
-    const q = (text: string) => check({ people: [], insult_to: "nobody", reply: { kind: "question", text, follow_up: false } }, chatOf(["single"])).minor.length;
+    const q = (text: string) => check({ people: [], insult_to: "nobody", reply: { kind: "question", text, follow_up: false, asks: "facts" } }, chatOf(["single"])).minor.length;
     expect([q("Was it him or you?"), q("Do you chase, or pull back?")]).toEqual([1, 1]);
     expect([q("What happened in that week or so?"), q("Him or me, ha. What did you say?")]).toEqual([0, 0]);
   });
@@ -243,6 +243,84 @@ describe("someone who doesn't know what to say", () => {
     expect(enoughTold(chatOf("Something just ended", "He said he wanted more", "idk"))).toBe(false);
     expect(enoughTold(chatOf("Something just ended", "He said he wanted more", "I just went quiet"))).toBe(true);
     expect(enoughTold(chatOf(...Array(10).fill("he left")))).toBe(true);
+  });
+});
+
+describe("not asking the same thing again", () => {
+  type Said = [question: string, answer: string, more?: Partial<Chat["turns"][number]>];
+  const chatOf = (...turns: Said[]) =>
+    ({ phase: "asking", people: 0, after: [], turns: turns.map(([question, answer, more]) => ({ question, options: [], followUp: false, answer, ...more })) }) as unknown as Chat;
+  const q = (text: string, asks: "facts" | "feelings" = "facts", follow_up = false): AiReply => ({ people: [], insult_to: "nobody", reply: { kind: "question", text, follow_up, asks } });
+  const slips = (chat: Chat, ...a: Parameters<typeof q>) => check(q(...a), chat).minor.length;
+
+  it("knows a question about feelings, thoughts or reasons, however it's worded", () => {
+    // The first four are what real Haiku asked on the live site, 28 and 29 December.
+    for (const t of [
+      "That's a rough thing to watch, seeing her there with him. What did you feel in that moment, right before you walked out?",
+      "Yeah, so in both of those you kept the hurt in and went quiet. What was going through your head in the weeks before you stopped talking to her?",
+      "So you saw it with Nisha and didn't say anything. What was going on in your head back then, when you knew but stayed quiet?",
+      "Yeah, that's a lot of heat, and I get why. What's been the hardest part of it for you?",
+      "But how did you feel afterwards?", "How did that make you feel?", "What was that like for you?", "Why do you think you went quiet?",
+      "Tumhe kaisa laga jab usne reply band kiya?", "Us waqt dimaag mein kya chal raha tha?", "तुम्हें कैसा लगा?",
+    ]) expect([t, asksFeelings(t)]).toEqual([t, true]);
+    for (const t of [
+      "So what's going on with you and dating right now?", "I know how that feels. What did you do next?", "That's why it stuck. What happened after?",
+      "What was it like in the months before she left, day to day?", "What did you do when you felt that?", "How did you two meet?", "Phir kya hua?",
+    ]) expect([t, asksFeelings(t)]).toEqual([t, false]);
+  });
+
+  it("takes I don't know for an answer, also typed in a hurry", () => {
+    const lost = (a: string) => isLost(chatOf(["Q?", a]).turns[0]);
+    for (const a of ["i dont know", "I do not know", "i don't even know", "i don't know how i felt", "idk what i was thinking", "i already told you i don't know", "i don't know, i really don't know", "pata nahi kaisa laga", "mujhe nahi pata", "पता नहीं"]) expect([a, lost(a)]).toEqual([a, true]);
+    for (const a of ["i don't know what i want", "i don't know if he liked me", "idk i felt nothing", "i said yes to everything", "can't say no to people"]) expect([a, lost(a)]).toEqual([a, false]);
+  });
+
+  it("never asks about feelings again after I don't know", () => {
+    const chat = chatOf(["How did that feel?", "i dont know"], ["Who did you see before him?", "a guy from work, it just faded"]);
+    expect(noMoreFeelings(chat)).toBe(true);
+    expect(directive(chat)).toContain("Don't ask how they felt");
+    expect([slips(chat, "And how did you feel afterwards?"), slips(chat, "Aur phir?", "feelings"), slips(chat, "What did the guy from work do?")]).toEqual([1, 1, 0]);
+  });
+
+  it("asks about feelings twice at most, and never two questions in a row", () => {
+    const facts: Said = ["What happened next?", "he left without a word"];
+    expect(noMoreFeelings(chatOf(facts))).toBe(false);
+    expect(noMoreFeelings(chatOf(["How did that feel?", "awful"]))).toBe(true);
+    expect(noMoreFeelings(chatOf(["How did that feel?", "awful"], facts))).toBe(false);
+    expect(noMoreFeelings(chatOf(["How did that feel?", "awful"], facts, ["Aur us waqt?", "bura", { feelings: true }], facts))).toBe(true);
+  });
+
+  it("leaves a moment after two questions, after I don't know, or when they say it already asked", () => {
+    const after = (answer: string, followUp = false) => mustMoveOn(chatOf(["What happened when he left?", answer, { followUp }]));
+    expect([after("he took his keys and went"), after("he took his keys and went", true), after("idk"), after("you keep asking the same thing"), after("i already told you, i got bored")]).toEqual([false, true, true, true, true]);
+    expect([after("he just told me it was over"), after("i just told him no")]).toEqual([false, false]);
+    expect(slips(chatOf(["What happened when he left?", "idk"]), "What did he say right before that?", "facts", true)).toBe(1);
+  });
+
+  it("doesn't count the first question after the opener as going back over anything", () => {
+    const chat = newChat("c", 0);
+    for (const text of ["What happened?", "What did you do then?"]) {
+      hear(chat, "he stopped texting after two months");
+      applyReply(chat, q(text, "facts", true));
+    }
+    expect(chat.turns.map(t => t.followUp)).toEqual([false, false, true]);
+  });
+
+  it("sends back the same question in other words", async () => {
+    // Close to what real Haiku asked on the live site, 28 and 29 December.
+    const asked = "Yeah, that's a lot to take in at once. What did you do when you found out, the first hour or so?";
+    expect(sameAsk(asked, "Going back to it, what did you do once you'd found out?")).toBe(true);
+    expect(sameAsk("What happened when you found out?", "What happened with the guy before him?")).toBe(false);
+    const notes: (string | undefined)[] = [];
+    const chat = chatOf([asked, "i blocked her"]);
+    const reply = await nextReply(chat, async (_, note) => { notes.push(note); return note ? q("Who did you date before her?") : q("What did you do once you found out?"); });
+    expect([notes.length, notes[1]]).toEqual([2, expect.stringContaining("in other words")]);
+    expect(reply.reply).toMatchObject({ text: "Who did you date before her?" });
+  });
+
+  it("carries on with a chat that was started before this rule", () => {
+    const old = chatOf(["What did you feel then?", "sad"]);
+    expect([noMoreFeelings(old), schemaOf(old).safeParse(q("Who came before her?")).success]).toEqual([true, true]);
   });
 });
 
@@ -381,7 +459,7 @@ describe("slow replies", () => {
     hear(c, "single");
     return c;
   };
-  const either: AiReply = { people: [], insult_to: "nobody", reply: { kind: "question", text: "Was it him or you?", follow_up: false } };
+  const either: AiReply = { people: [], insult_to: "nobody", reply: { kind: "question", text: "Was it him or you?", follow_up: false, asks: "facts" } };
 
   it("gives both tries one time limit between them", async () => {
     let t = 0;
@@ -394,14 +472,14 @@ describe("slow replies", () => {
     let t = 0;
     const late = (r: AiReply): Ask => async () => { t += CAPS.replyMs - 1_000; return r; };
     expect(await nextReply(chat(), late(either), () => t)).toEqual(either);
-    const empty: AiReply = { ...either, reply: { kind: "question", text: "", follow_up: false } };
+    const empty: AiReply = { ...either, reply: { kind: "question", text: "", follow_up: false, asks: "facts" } };
     expect(await nextReply(chat(), late(empty), () => t).catch(e => e.message)).toBe("out of time");
   });
 
   it("cuts a second question itself instead of asking the AI again", async () => {
     let tries = 0;
-    const twice: Ask = async () => { tries++; return { ...either, reply: { kind: "question", text: "Ouch. What happened after that? Did you talk?", follow_up: false } }; };
-    expect([(await nextReply(chat(), twice)).reply, tries]).toEqual([{ kind: "question", text: "Ouch. What happened after that?", follow_up: false }, 1]);
+    const twice: Ask = async () => { tries++; return { ...either, reply: { kind: "question", text: "Ouch. What happened after that? Did you talk?", follow_up: false, asks: "facts" } }; };
+    expect([(await nextReply(chat(), twice)).reply, tries]).toEqual([{ kind: "question", text: "Ouch. What happened after that?", follow_up: false, asks: "facts" }, 1]);
     expect(oneQuestion("Really? What did you say?")).toBe("Really? What did you say?");
   });
 });

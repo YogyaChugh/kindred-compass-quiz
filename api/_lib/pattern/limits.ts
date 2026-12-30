@@ -9,6 +9,8 @@ export const CAPS = {
   storyWords: 4,
   minStories: 2,
   minWords: 20,
+  /** How often a chat may ask how they felt, what they were thinking or why. To them that is one question. */
+  maxFeelings: 2,
   /** Times the read can be redone after "that's not really me". */
   maxRevisions: 1,
   /** Messages they can send after the read. */

@@ -6,8 +6,10 @@ import { CAPS } from "./limits.js";
 const Person = z.object({ who: z.string(), what_happened: z.string() });
 const Question = z.object({
   kind: z.literal("question"),
-  text: z.string(),
+  // Before the text, so both are decided before the question is written.
   follow_up: z.boolean(),
+  asks: z.enum(["facts", "feelings"]),
+  text: z.string(),
 });
 const Read = z.object({
   kind: z.literal("read"),
@@ -63,7 +65,10 @@ export interface AiReply {
 export interface Turn {
   question: string;
   options: string[];
+  /** It stayed on the same moment as the question before it. */
   followUp: boolean;
+  /** The AI's own word that it asked how they felt, what they were thinking or why. */
+  feelings?: true;
   answer?: string;
   /** The answer was an insult aimed at the chat, so it tells us nothing about them. */
   insult?: true;
@@ -97,8 +102,11 @@ export function stageOf(chat: Chat): Stage {
 }
 
 const LOST =
-  /^((um+|uh+|well|honestly|hmm+|i|really|just) )*(idk|dunno|don't (really )?(know|remember)|can't (really )?(say|think|remember|explain)|not (really |too )?sure|no (idea|clue)|hard to say|no comment|pass|skip|p(a)?ta n(a)?hi|no s[eé]|ni idea|पता नहीं|नहीं पता)(?= |$)/;
-const FILLER = /(^| )(tbh|lol|haha|man|bro|dude|yaar|really|honestly|sorry|much|at all|what to say|to be honest)(?= |$)/g;
+  /^((um+|uh+|well|honestly|hmm+|i|really|just|like|literally|still|have|again|already|told (you|u)|said|as|bro|yaar|mujhe|mereko) )*(idk|dunno|(don'?t|do not) (really |even |actually )?(know|remember)|(can'?t|can ?not) (really |even )?(say|think|remember|explain)|not (really |too )?sure|no (idea|clue)|hard to say|no comment|pass|skip|p(a)?ta n(a)?hi|n(a)?hi p(a)?ta|no s[eé]|ni idea|पता नहीं|नहीं पता)(?= |$)/;
+/** "...how I felt" or "...what to say" after it adds nothing. "...what I want" does, so it isn't here. */
+const ABOUT_WHAT =
+  /^(how|what|why) (to|i|it|that) ?((really|even|was|did|made|me|should) )*(say|said|tell you|describe( it| that)?|explain( it| that)?|put it|feel|felt|feeling|think|thought|thinking|did (it|that))( (about|it|that|this|then|there|back then|at the time|when|after|during|happened))*$|^(kya|kaise|kaisa) (bolu|bolun|kahu|kahun|batau|bataun|laga|lagta)( .{0,12})?$/;
+const FILLER = /(^| )(tbh|lol|haha|man|bro|dude|yaar|really|honestly|sorry|much|at all|to be honest)(?= |$)/g;
 
 /** Scripts written without spaces get about two letters to a word. */
 const countWords = (s: string) => {
@@ -111,7 +119,11 @@ const tapped = (t?: Turn) => t?.answer !== undefined && t.options.includes(t.ans
 export const isLost = (t?: Turn) => {
   if (t?.answer === undefined || tapped(t)) return false;
   const a = words(t.answer);
-  return !a || (LOST.test(a) && a.replace(LOST, "").replace(FILLER, " ").trim().split(" ").length <= 1);
+  if (!a) return true;
+  if (!LOST.test(a)) return false;
+  // Twice, for "I don't know, I really don't know".
+  const rest = a.replace(LOST, "").trim().replace(LOST, "").replace(FILLER, " ").replace(/ +/g, " ").trim();
+  return rest.split(" ").length <= 1 || ABOUT_WHAT.test(rest);
 };
 /** What this answer tells us, in words. Our own wording and "idk" count for nothing. */
 const told = (t?: Turn) => (t?.answer === undefined || t.insult || tapped(t) || isLost(t) ? 0 : countWords(t.answer));
@@ -127,6 +139,55 @@ const stuckFor = (chat: Chat) => {
   let n = 0;
   while (isLost(chat.turns[chat.turns.length - 1 - n])) n++;
   return n;
+};
+
+/** The question itself, without the few words before it. */
+const questionIn = (text: string) => (straight(text).match(/[^.!…?？\n]*[?？]/g) ?? [straight(text)]).join(" ").toLowerCase();
+
+/** "How did that feel?" in its many wordings. The AI also says so itself (asks), and that covers other languages. */
+const FEELINGS = [
+  /\bhow\b[^?]*\b(feel|feeling|felt|take it|sit with you)\b/,
+  /\bwhat (did|do|does|were|are|was|is) (you|u|it|that)( \w+)? (feel|feeling|thinking)\b/,
+  /\b(make|made|making|left|leave) (you|u) feel(ing)?\b/,
+  /\b(in|through|on) your (head|mind)\b/,
+  /\blike for (you|u)\b/,
+  /\b(hardest|worst|toughest) (part|thing|bit)\b|\b(hurt|hit|bothered|stung|got to) (you|u) (the )?(most|hardest)\b/,
+  /^\W*((and|so|but) )*why\b|\bwhy (do|did|were|was|are|is|didn't|don't) (you|u|that|it)\b/,
+  /\b(kaisa|kaisi|kesa) (laga|lagi|lagta|lag|feel)\b|\bkya (feel|mehsoos)\b|\b(dimaa?g|mann?|dil) (me|mein|main|mai)\b|\bkyu(n)?\b/,
+  /(कैसा|कैसी) (लग|महसूस)|क्या महसूस|(दिमाग|मन|दिल) में|क्यों/,
+];
+export const asksFeelings = (text: string) => FEELINGS.some(f => f.test(questionIn(text)));
+const wasFeelings = (t: Turn) => t.feelings === true || asksFeelings(t.question);
+
+/** "You already asked me that." */
+const FED_UP =
+  /\bi('ve)? (already|just|literally) ((told|answered) (you|u)|(said|answered)( (that|it|so))?(?=\W*$))|\b(told|said) (you|u) (that |this )?(already|before)\b|\b(you|u) (already|just|keep|kept|literally) (just )?ask|\bstop asking\b|\bsame question\b|\basked (me )?(that|this|it) (already|before)\b|\b(wahi|same) sawaa?l\b|\bbataya (to|toh)\b/i;
+
+/** They have nothing more to say about this moment, or we have asked about it enough. */
+export const mustMoveOn = (chat: Chat) => {
+  const last = chat.turns[chat.turns.length - 1];
+  return !!last && (last.followUp || isLost(last) || FED_UP.test(straight(last.answer ?? "")));
+};
+
+/**
+ * When asking how they felt again would be pushy: right after asking it, right after "I don't know",
+ * once they have answered it with "I don't know", or after the most a chat may ask.
+ */
+export const noMoreFeelings = (chat: Chat) => {
+  const asked = chat.turns.filter(wasFeelings);
+  const last = chat.turns[chat.turns.length - 1];
+  return asked.length >= CAPS.maxFeelings || asked.some(isLost) || (!!last && (wasFeelings(last) || isLost(last) || FED_UP.test(straight(last.answer ?? ""))));
+};
+
+const COMMON = new Set(
+  "a an the and or so but of to in on at for with from about after before then when once while that this it its you your he him his she her they them their was were is are did do does had have has be been how what who where why which just first last next right one time thing like tell me ever you'd you've going back okay ek phir fir uske usne tum tumne kya kab ke ki ka ko se hai tha thi mein".split(" "),
+);
+const keywords = (text: string) => new Set(words(questionIn(text)).split(" ").filter(w => w && !COMMON.has(w)));
+/** The same question with other words around it. Needs two telling words in common, so it misses some and rarely flags a new one. */
+export const sameAsk = (a: string, b: string) => {
+  const [x, y] = [keywords(a), keywords(b)];
+  const shared = [...x].filter(w => y.has(w)).length;
+  return shared >= 2 && shared / Math.min(x.size, y.size) >= 0.75;
 };
 
 /** Told to the AI after the latest answer. */
@@ -159,23 +220,25 @@ function turnNote(chat: Chat): string {
   }
   const lines = [`You have asked ${asked} of at most ${CAPS.maxQuestions} questions. They never see this count, so never mention it.`];
   if (chat.people < CAPS.minPeople && asked >= 2) lines.push("You have not heard about two different people yet. Work towards a second one.");
-  if (chat.turns[asked - 1]?.followUp) lines.push("Your last question was already a follow-up, so move to another topic now.");
   if (tapped(chat.turns[asked - 1])) lines.push("They tapped a ready-made reply, so all you have is the topic. Ask what actually happened, so they tell it themselves.");
   const stuck = stuckFor(chat);
-  if (stuck) lines.push("They don't know what to say. Don't ask the same thing again in other words. Pick a different angle from EASIER QUESTIONS, one you haven't used, and keep it small.");
-  if (stuck > 1) lines.push(`That is ${stuck} in a row, so leave out how they feel and why. Ask for one plain thing that happened.`);
+  if (stuck) lines.push("They don't know, and that's their answer. Leave that moment alone. Pick a different angle from EASIER QUESTIONS, one you haven't used, and keep it small.");
+  else if (FED_UP.test(straight(latest(chat)))) lines.push("They may be telling you that you already asked. If so, own it in a few words.");
+  if (stuck > 1) lines.push(`That is ${stuck} in a row. Ask for one plain thing that happened.`);
   else if (!stuck && isShort(chat.turns[asked - 1]) && isShort(chat.turns[asked - 2])) lines.push("Their answers are very short. Ask about one real moment, not how things are in general.");
+  if (mustMoveOn(chat)) lines.push("Move on now: another person, another time or how something started. follow_up is false.");
+  if (noMoreFeelings(chat)) lines.push("Don't ask how they felt, what they were thinking or why, in any wording. asks is facts.");
   lines.push("They answer in their own words, so don't put possible answers in the question.");
   lines.push(
     stage === "askOrRead"
-      ? "If you can say something true and back it with their words, write the read. If not, keep talking and ask one more thing."
+      ? `If you can say something true and back it with their words, write the read. ${mustMoveOn(chat) ? "They may be done with questions, so ask another only if you really can't." : "If not, keep talking and ask one more thing."}`
       : "Reply to what they just said and ask one thing. It is too early for a read.",
   );
   return lines.join(" ");
 }
 
 const words = (s: string) =>
-  s.toLowerCase().replace(/[‘’]/g, "'").replace(/[^\p{L}\p{N}']+/gu, " ").trim();
+  s.toLowerCase().replace(/[‘’]/g, "'").replace(/[^\p{L}\p{M}\p{N}']+/gu, " ").trim();
 
 /** True only if they really said it. A reply they tapped is our wording, and "idk" says nothing. */
 export function saidIt(quote: string, chat: Chat): boolean {
@@ -237,6 +300,9 @@ export function check(ai: AiReply, chat: Chat): Problems {
     if (r.text.length > 400) serious.push("The question was far too long.");
     if (EITHER_OR.test(r.text)) minor.push("Don't offer answers to choose from in the question. Ask it open.");
     if (chat.turns.some(t => words(t.question) === words(r.text))) serious.push("You already asked that. Ask something new.");
+    else if (chat.turns.some(t => sameAsk(t.question, r.text))) minor.push("You already asked that in other words. Ask about something else.");
+    if (r.follow_up && mustMoveOn(chat)) minor.push("Leave that moment. Ask about another person, another time or how something started.");
+    if ((r.asks === "feelings" || asksFeelings(r.text)) && noMoreFeelings(chat)) minor.push("Don't ask how they felt, what they were thinking or why again. Ask for something that happened.");
     if (BANNED.test(r.text)) minor.push("Don't use words your rules ban, or clinical terms.");
   }
   if (r.kind === "read") {
