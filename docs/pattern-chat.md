@@ -20,8 +20,8 @@ All in `api/_lib/pattern/limits.ts` and enforced by the server.
 | Cap | Value |
 | --- | --- |
 | Questions before a read | 6 at least, 10 at most, counting the opener. Visitors never see the count |
-| Parts of their dating life | 3 before a pattern, unless it's question 10 (see "The guide") |
-| Different people they dated | 2 before question 10. At 10 the read is given anyway and the AI is told to call it an early read |
+| Parts of their dating life | 3 before a pattern, 2 once it knows what they did with two people, none at question 10 (see "The guide") |
+| Different people they dated | 2, or from question 7 one, once it has asked if there was anyone else. The read then says it is one story |
 | Quotes behind a read | At least 2, checked word for word against their answers |
 | After the read | They can send 4 more messages, and the read can be corrected once |
 | Replies to tap | Under the opener only (see below) |
@@ -127,33 +127,57 @@ question 6, the chat says so honestly, gives no pattern and offers a new chat. T
 
 ## The guide
 
-`guide.ts` tells the AI how to find a pattern: what counts as one, nine parts of a dating life to look in,
-how to move between them, what to leave alone when it hurts, and how to test its guess before giving it.
-It replaces the 134 ready-made patterns from the quiz (`supabase/functions/analyze-patterns/patterns.ts`,
-still used by the quiz). Those were conclusions to match people to, mostly about attraction, and they took
-up over half of what the AI reads each turn.
+`guide.ts` tells the AI how to find a pattern: what counts as one, how to look for it, where, what to leave alone when
+it hurts, and what it may say at the end. It replaces the 134 ready-made patterns from the quiz
+(`supabase/functions/analyze-patterns/patterns.ts`, still used by the quiz), which gave the AI conclusions to match
+people to. The guide has no list of habits on purpose: the longer the list, the more likely a match by chance.
+
+**The method is compare, don't collect.** One person and one real moment, then what the visitor did right then, then
+the same kind of moment with someone else.
 
 | Part of the guide | What it rests on |
 | --- | --- |
 | A pattern is a repeated move, not who they are | Across partners, how a relationship goes is only weakly the same (Johnson and Neyer 2019, 554 people, correlations of .04 to .31) |
-| Same spot, their move, what follows | Interview methods that read repeated themes across stories (Core Conflictual Relationship Theme) |
-| Ask what happened, not why | People often can't say why (Nisbett and Wilson 1977); "why" after something bad made mood worse than "how" in lab studies (Watkins 2008) |
+| Compare the same moment with two people | Interview methods that read repeated themes across stories (Core Conflictual Relationship Theme) |
+| Ask what happened, not why | People often can't say why (Nisbett and Wilson 1977) |
 | Try to prove the guess wrong | Interviewers with a guess ask questions that confirm it, even when paid to be accurate (Snyder and Swann 1978) |
-| Never the scene, never why they stayed | WHO guidance on listening to someone who has been hurt; going back over a separation made it worse for people who brood (Sbarra 2013) |
+| Things that aren't theirs | In 54 first-hand accounts, only 20 were mainly about the writer's own move |
+| Never the scene, never why they stayed | WHO guidance on listening to someone who has been hurt |
 | A read that wouldn't fit just anyone | People accept vague, kind descriptions as accurate (the Barnum effect) |
 | The server repeats what's been covered | Chat models lose the middle of longer chats (Laban 2025, 15 models) |
 
-The AI says with each question which part it asks about (`area`). The server keeps count and tells it before
-each question what it has asked about and what is left. All in `limits.ts`:
+### What a read can rest on
 
-- At most 3 questions about one part, and never 3 in a row (`maxPerArea`, `maxAreaInRow`). One more is sent back once.
-- At least 3 parts before a pattern (`minAreas`), unless it's question 10.
-- After 5 questions about one person it is told to ask about someone else (`otherPersonBy`).
-- "I don't want to talk about it" closes that subject for the rest of the chat (`LEAVE_IT` in `engine.ts`; English,
-  Hinglish and Hindi). It is a note to the AI, not a check on its reply.
+The AI picks one (`basis` in `engine.ts`) after choosing its quotes and before writing the read:
 
-The count rests on the AI's own word for which part a question is about, so a wrong label can let a repeat through.
-The rule below, on moments and feelings, still catches many of those.
+- `repeats`: the same move with two people. The server checks that there are quotes of what the visitor did with each.
+  If not, it's sent back once and the choice is taken away. If the second try fails too, nothing is shown and the
+  visitor is asked to send their message again.
+- `one_person`: the same move at two times with one person. Said as one story, not a habit.
+- `varies`: nothing repeats.
+- `not_theirs`: mostly what life or other people did.
+
+At question 10 it can also say plainly that it doesn't see anything repeat (`unclear`), unless it knows what they did
+with two people.
+
+### What the server keeps track of
+
+With each reply the AI lists the people so far and copies the visitor's own words for what they did with each
+(`they_did`). Only words the visitor really typed are kept (`movesOf`). With each question it says which part of their
+dating life it asks about (`area`) and whether it's about someone else (`about`). The limits are in `limits.ts`:
+
+- At most 3 questions about one part, and never 3 in a row about one person (`maxPerArea`, `maxAreaInRow`). Asking the
+  same thing about someone else is fine, because that is how a pattern shows.
+- 3 parts before a read (`minAreas`), or 2 once it knows what they did with two people (`minAreasTwoPeople`). A part
+  counts only if the answer said something.
+- After 5 questions about one person it is told to ask about someone else (`otherPersonBy`), at most twice
+  (`maxOtherPerson`), and never once they've said there is nobody.
+- With one person, a read is possible from question 7 (`onePersonFrom`). With nobody at all, so is an honest ending.
+- "I don't want to talk about it" closes that subject for the rest of the chat (`LEAVE_IT`; English, Hinglish and
+  Hindi). It is a note to the AI, not a check on its question, but that answer can't be quoted.
+
+What it can't check: whether two moments really are the same kind, and whether the AI's labels are right. The server
+knows the words are the visitor's, not that the AI understood them.
 
 ## When it asks more, and when it moves on
 

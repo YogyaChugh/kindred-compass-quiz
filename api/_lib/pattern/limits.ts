@@ -14,10 +14,14 @@ export const CAPS = {
   /** Questions about one part of their dating life (see AREAS in guide.ts), in all and in a row. */
   maxPerArea: 3,
   maxAreaInRow: 2,
-  /** Parts it asks about before it may give a pattern. At question 10 it gives one anyway. */
+  /** Parts it has heard something about before it may give a pattern: fewer once we know what they did with two people. */
   minAreas: 3,
-  /** From here on, a chat that has only heard about one person asks about someone else. */
+  minAreasTwoPeople: 2,
+  /** From here on, a chat that has only heard about one person asks about someone else, this many times at most. */
   otherPersonBy: 5,
+  maxOtherPerson: 2,
+  /** Plenty of people have one relationship to talk about, or none. From here on that is enough for an honest ending. */
+  onePersonFrom: 7,
   /** Times the read can be redone after "that's not really me". */
   maxRevisions: 1,
   /** Messages they can send after the read. */

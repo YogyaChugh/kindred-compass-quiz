@@ -1,5 +1,5 @@
 import { CAPS } from "./limits.js";
-import { asks, check, directive, linesOf, oneQuestion, stageOf, trimRead, type AiReply, type Chat, type ReadReply } from "./engine.js";
+import { asks, check, directive, linesOf, movesOf, nameOf, oneQuestion, stageOf, trimRead, type AiReply, type Chat, type ReadReply } from "./engine.js";
 import { OPENER, OPENER_OPTIONS } from "./opener.js";
 
 /** One turn of the chat, whichever way the AI is reached. Nothing here needs a server. */
@@ -43,22 +43,24 @@ export async function nextReply(chat: Chat, ask: Ask, now: () => number = Date.n
   const first = tidy(await ask(chat, undefined, left()));
   const p1 = check(first, chat);
   const broke = p1.serious.length || p1.minor.length ? ` (${first.reply.kind} broke ${p1.serious.length} serious, ${p1.minor.length} minor)` : "";
-  if (!broke || (!p1.serious.length && left() < CAPS.minAttemptMs)) {
+  if (!broke || (!p1.serious.length && !p1.unproven && left() < CAPS.minAttemptMs)) {
     log(1, broke);
     return first;
   }
+  // It claimed a repeat its quotes don't show. Take that choice away rather than ask it to be careful.
+  const again: Chat = p1.unproven ? { ...chat, noRepeat: true } : chat;
   let second: AiReply;
   try {
     if (left() < CAPS.minAttemptMs) throw new NoAnswer("out of time");
-    second = tidy(await ask(chat, [...p1.serious, ...p1.minor].join(" "), left()));
+    second = tidy(await ask(again, [...p1.serious, ...p1.minor].join(" "), left()));
     log(2, broke);
   } catch (e) {
-    if (!p1.serious.length) return first;
+    if (!p1.serious.length && !p1.unproven) return first;
     throw e;
   }
   const p2 = check(second, chat);
   if (!p2.serious.length) return second;
-  if (!p1.serious.length) return first;
+  if (!p1.serious.length && !p1.unproven) return first;
   throw new NoAnswer(`rules broken twice: ${p2.serious.join(" ")}`);
 }
 
@@ -116,7 +118,10 @@ export function hear(chat: Chat, text: string): boolean {
 /** Writes the AI's reply into the chat and returns what to show. */
 export function applyReply(chat: Chat, ai: AiReply): Said {
   const r = ai.reply;
-  chat.people = Math.max(chat.people, new Set(ai.people.map(p => p.who.trim().toLowerCase()).filter(Boolean)).size);
+  chat.people = Math.max(chat.people, new Set(ai.people.map(p => nameOf(p.who)).filter(Boolean)).size);
+  chat.moves = movesOf(chat, ai.people);
+  if (ai.nobody_else && chat.people === 1) chat.nobodyElse = true;
+  if (chat.people > 1) delete chat.nobodyElse;
   if (r.kind === "support") return { messages: [r.text.trim()], options: [], support: true, open: false };
   const open = chat.after.length < CAPS.maxAfter;
   const latest = chat.after[chat.after.length - 1];
@@ -157,6 +162,6 @@ export function applyReply(chat: Chat, ai: AiReply): Said {
   if (r.kind === "unclear") return { messages: [r.text.trim()], options: [], open: false };
   // Only the opener has options to tap. Anything the AI adds is left out here.
   // The first question after the opener starts the story, so it never counts as going back over a moment.
-  chat.turns.push({ question: r.text.trim(), options: [], followUp: r.follow_up && chat.turns.length > 1, area: r.area, ...(r.asks === "feelings" ? { feelings: true as const } : {}) });
+  chat.turns.push({ question: r.text.trim(), options: [], followUp: r.follow_up && chat.turns.length > 1, area: r.area, ...(r.about === "someone_else" && chat.people ? { someoneElse: true as const } : {}), ...(r.asks === "feelings" ? { feelings: true as const } : {}) });
   return { messages: [r.text.trim()], options: [], open };
 }

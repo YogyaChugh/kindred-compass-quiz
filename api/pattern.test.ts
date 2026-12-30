@@ -2,7 +2,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GET, handle, type Deps, type View } from "./pattern";
 import { applyReply, GOODBYE, hear, newChat, NoAnswer, nextReply, toMessages, type Ask } from "./_lib/pattern/turn";
-import { asksFeelings, check, directive, enoughTold, isFull, isLost, mustMoveOn, noMoreFeelings, oneQuestion, sameAsk, saidIt, schemaOf, stageOf, trimRead, type ReadReply, type AiReply, type Chat } from "./_lib/pattern/engine";
+import { asksFeelings, check, directive, enoughTold, isFull, isLost, movesOf, mustMoveOn, noMoreFeelings, oneQuestion, sameAsk, saidIt, schemaOf, stageOf, trimRead, type ReadReply, type AiReply, type Chat } from "./_lib/pattern/engine";
 import { CAPS, MemoryCounter } from "./_lib/pattern/limits";
 import { connect, haiku } from "./_lib/pattern/ai";
 import { AREA_NAMES, GUIDE, type Area } from "./_lib/pattern/guide";
@@ -32,15 +32,16 @@ afterEach(() => {
 });
 
 const ask = (n: number, people = 2): AiReply => ({
-  people: Array.from({ length: people }, (_, i) => ({ who: `person ${i}`, what_happened: "x" })),
-  insult_to: "nobody",
-  reply: { kind: "question", text: `Question number ${n}?`, follow_up: false, asks: "facts", area: AREA_NAMES[n % AREA_NAMES.length] },
+  people: Array.from({ length: people }, (_, i) => ({ who: `person ${i}`, what_happened: "x", they_did: [] })),
+  nobody_else: false, insult_to: "nobody",
+  reply: { kind: "question", text: `Question number ${n}?`, follow_up: false, about: "same_person", asks: "facts", area: AREA_NAMES[n % AREA_NAMES.length] },
 });
 const read = (quotes = ["I just went flat", "she got keen"]): AiReply => ({
   people: [],
-  insult_to: "nobody",
+  nobody_else: false, insult_to: "nobody",
   reply: {
     kind: "read",
+    basis: "varies",
     name: "Goes flat once it's certain",
     mirror: "You cool off when they warm up.",
     insight: "Maybe certainty feels like the end of the fun.",
@@ -94,7 +95,7 @@ describe("caps", () => {
   });
 
   it("stops at ten even when it only heard about one person", async () => {
-    const d = deps({ ask: async chat => (stageOf(chat) === "read" ? read() : ask(chat.turns.length + 1, 1)) });
+    const d = deps({ ask: async chat => (stageOf(chat) === "readOrUnclear" ? read() : ask(chat.turns.length + 1, 1)) });
     expect((await play(d)).questions).toBe(10);
   });
 
@@ -112,7 +113,7 @@ describe("caps", () => {
       ask: async chat => {
         const stage = stageOf(chat);
         if (chat.phase === "after") seen.push(stage);
-        if (stage === "talk") return { people: [], insult_to: "nobody", reply: { kind: "talk", text: "Got it." } };
+        if (stage === "talk") return { people: [], nobody_else: false, insult_to: "nobody", reply: { kind: "talk", text: "Got it." } };
         return obedient(chat);
       },
     });
@@ -196,7 +197,7 @@ describe("options", () => {
   });
 
   it("sends back a question that offers answers in its wording", () => {
-    const q = (text: string) => check({ people: [], insult_to: "nobody", reply: { kind: "question", text, follow_up: false, asks: "facts", area: "start" } }, chatOf(["single"])).minor.length;
+    const q = (text: string) => check({ people: [], nobody_else: false, insult_to: "nobody", reply: { kind: "question", text, follow_up: false, asks: "facts", area: "start" } }, chatOf(["single"])).minor.length;
     expect([q("Was it him or you?"), q("Do you chase, or pull back?")]).toEqual([1, 1]);
     expect([q("What happened in that week or so?"), q("Him or me, ha. What did you say?")]).toEqual([0, 0]);
   });
@@ -225,7 +226,7 @@ describe("someone who doesn't know what to say", () => {
     const d = deps({
       ask: async chat => {
         stages.push(stageOf(chat));
-        if (stageOf(chat) === "unclear") return { people: [], insult_to: "nobody", reply: { kind: "unclear", text: "There isn't enough here for me to see anything yet." } };
+        if (stageOf(chat) === "unclear") return { people: [], nobody_else: false, insult_to: "nobody", reply: { kind: "unclear", text: "There isn't enough here for me to see anything yet." } };
         return ask(chat.turns.length + 1);
       },
     });
@@ -251,7 +252,7 @@ describe("not asking the same thing again", () => {
   type Said = [question: string, answer: string, more?: Partial<Chat["turns"][number]>];
   const chatOf = (...turns: Said[]) =>
     ({ phase: "asking", people: 0, after: [], turns: turns.map(([question, answer, more]) => ({ question, options: [], followUp: false, answer, ...more })) }) as unknown as Chat;
-  const q = (text: string, asks: "facts" | "feelings" = "facts", follow_up = false, area: Area = "start"): AiReply => ({ people: [], insult_to: "nobody", reply: { kind: "question", text, follow_up, asks, area } });
+  const q = (text: string, asks: "facts" | "feelings" = "facts", follow_up = false, area: Area = "start"): AiReply => ({ people: [], nobody_else: false, insult_to: "nobody", reply: { kind: "question", text, follow_up, about: "same_person", asks, area } });
   const slips = (chat: Chat, ...a: Parameters<typeof q>) => check(q(...a), chat).minor.length;
 
   it("knows a question about feelings, thoughts or reasons, however it's worded", () => {
@@ -326,12 +327,13 @@ describe("not asking the same thing again", () => {
 });
 
 describe("getting to know the person, not one night", () => {
-  type Said = [question: string, answer: string, area?: Area];
+  type Said = [question: string, answer: string, area?: Area, someoneElse?: true];
   const chatOf = (people: number, ...turns: Said[]) =>
-    ({ phase: "asking", people, after: [], turns: turns.map(([question, answer, area]) => ({ question, options: [], followUp: false, answer, area })) }) as unknown as Chat;
+    ({ phase: "asking", people, after: [], turns: turns.map(([question, answer, area, someoneElse]) => ({ question, options: [], followUp: false, answer, area, someoneElse })) }) as unknown as Chat;
   const ending: Said = ["How did it end?", "she left without saying a word", "ending"];
   const start: Said = ["How did you two start?", "she texted me first at work", "start"];
-  const slips = (chat: Chat, text: string, area: Area) => check({ people: [], insult_to: "nobody", reply: { kind: "question", text, follow_up: false, asks: "facts", area } }, chat).minor;
+  const slips = (chat: Chat, text: string, area: Area, about: "same_person" | "someone_else" = "same_person") =>
+    check({ people: [], nobody_else: false, insult_to: "nobody", reply: { kind: "question", text, follow_up: false, about, asks: "facts", area } }, chat).minor;
 
   it("leaves a part after two questions in a row, or three in the chat", () => {
     expect([isFull(chatOf(1, ending), "ending"), isFull(chatOf(1, ending, ending), "ending"), isFull(chatOf(1, ending, ending, start), "ending"), isFull(chatOf(1, ending, start, ending, start, ending, start), "ending")]).toEqual([false, true, false, true]);
@@ -340,45 +342,100 @@ describe("getting to know the person, not one night", () => {
     expect(slips(chat, "Who did the texting at the beginning?", "start")).toEqual([]);
   });
 
-  it("tells the AI what it has asked about and what is left", () => {
-    const note = directive(chatOf(1, ["Opener", "single now"], ending, ending));
-    expect(note).toContain("Parts you have asked about: ending (2). Not yet: start, unsure, close, needs, friction, between, different, around.");
+  it("may ask the same thing about someone else, because that is how a pattern shows", () => {
+    const close: Said = ["What did you do when he wanted something serious?", "i stopped replying for a week", "close"];
+    const chat = chatOf(1, close, close);
+    const again = "And the one before, what did you do when he wanted something serious?";
+    expect(slips(chat, again, "close").length).toBe(2);
+    expect(slips(chat, again, "close", "someone_else")).toEqual([]);
+  });
+
+  it("tells the AI what it has asked about", () => {
+    const note = directive(chatOf(1, ["Opener", "single now"], ending, ending, ending));
+    expect(note).toContain("Parts you have asked about: ending (3).");
     expect(note).toContain("enough of ending");
     expect(directive(chatOf(0, ["Opener", "single now"]))).not.toContain("Parts you have asked about");
   });
 
-  it("gives no pattern before three parts, and stops waiting at the last question", () => {
+  it("gives no pattern before enough parts said something, and stops waiting at the last question", () => {
     const two = [ending, start, ending, start, ending, start];
+    const now: Said = ["What do you do when you like someone now?", "I just wait for them", "between"];
     expect(stageOf(chatOf(2, ...two))).toBe("ask");
-    expect(stageOf(chatOf(2, ...two, ["What do you do when you like someone now?", "I just wait for them", "between"]))).toBe("askOrRead");
-    expect(stageOf(chatOf(2, ...two, ...two.slice(0, 4)))).toBe("read");
+    expect(stageOf(chatOf(2, ...two, now))).toBe("askOrRead");
+    expect(stageOf(chatOf(2, ...two, [now[0], "idk", now[2]]))).toBe("ask");
+    expect(stageOf({ ...chatOf(2, ...two), moves: { riya: ["she left without"], nisha: ["she texted me"] } })).toBe("askOrRead");
+    expect(stageOf(chatOf(2, ...two, ...two.slice(0, 4)))).toBe("readOrUnclear");
     // Started before the guide: nothing says which parts were asked about.
     expect(stageOf(chatOf(2, ...two.map(([q, a]): Said => [q, a])))).toBe("askOrRead");
   });
 
-  it("asks about someone else once five questions went to one person", () => {
-    expect(directive(chatOf(1, ending, start, ending, start))).toContain("Work towards a second one");
+  it("asks about someone else once five questions went to one person, and twice at most", () => {
+    const else_: Said = ["Anyone else, even a crush?", "no just him, only ever him", "start", true];
+    expect(directive(chatOf(1, ending, start, ending, start))).toContain("same kind of moment with someone else");
     expect(directive(chatOf(1, ending, start, ending, start, ending))).toContain("Ask about someone else now");
+    const asked = chatOf(1, ending, start, else_, ending, else_);
+    expect(directive(asked)).toContain("no one else to hear about");
+    expect(directive({ ...chatOf(1, ending, start, ending, start, ending), nobodyElse: true })).toContain("no one else to hear about");
+    expect(slips(asked, "So who was there before that?", "between", "someone_else").length).toBe(1);
   });
 
-  it("checks its hunch before the read", () => {
+  it("can end honestly with one person, or with nobody", () => {
+    const one = chatOf(1, ending, start, ["Anyone else?", "no it was only ever him", "between", true], ending, start, ["And at home?", "they never knew about him", "around"], ending);
+    expect(stageOf(one)).toBe("askOrRead");
+    expect(directive(one)).toContain("basis can't be repeats");
+    // Nobody has asked about anyone else yet.
+    expect(stageOf(chatOf(1, ...Array(7).fill(["Q?", "he took his keys and went"]) as Said[]))).toBe("ask");
+    const nobody = chatOf(0, ...Array(7).fill(["Q?", "never dated and not looking to", "between"] as Said));
+    expect(stageOf(nobody)).toBe("askOrUnclear");
+    expect(directive(nobody)).toContain("believe it");
+  });
+
+  it("asks who it went differently with once it knows what they did with two people", () => {
     const five = [ending, start, ending, start, ending];
-    expect(directive(chatOf(2, ...five))).toContain("haven't checked your hunch");
-    expect(directive(chatOf(2, ...five, ["Who was easiest?", "a girl from college", "different"]))).not.toContain("haven't checked your hunch");
+    const moves = { riya: ["i stopped replying"], nisha: ["i went quiet"] };
+    expect(directive(chatOf(2, ...five))).toContain("ask only who was the easiest person");
+    expect(directive({ ...chatOf(2, ...five), moves })).toContain("who it went differently with");
+    expect(directive({ ...chatOf(2, ...five, ["Who was easiest?", "nobody", "different"]), moves })).not.toContain("who it went differently with");
+  });
+
+  it("only counts what they did in their own words, and each sentence for one person", () => {
+    const chat = chatOf(2, ["Q?", "i stopped replying to riya. with nisha i just went quiet"]);
+    const people = (...they_did: string[][]) => they_did.map((t, i) => ({ who: ["Riya", "Nisha"][i], what_happened: "", they_did: t }));
+    expect(movesOf(chat, people(["i stopped replying"], ["i just went quiet"]))).toEqual({ riya: ["i stopped replying"], nisha: ["i just went quiet"] });
+    expect(movesOf(chat, people(["i stopped replying"], ["i stopped replying to riya"]))).toEqual({ riya: ["i stopped replying"] });
+    expect(movesOf(chat, people(["i blocked her"], ["quiet"]))).toEqual({});
+    // What someone else did isn't their move.
+    const theirs = chatOf(2, ["Q?", "she cheated on me. usne mujhe block kiya. she asked and i said no"]);
+    expect(movesOf(theirs, people(["she cheated on me"], ["usne mujhe block kiya"]))).toEqual({});
+    expect(movesOf(theirs, people(["she asked and i said no"]))).toEqual({ riya: ["she asked and i said no"] });
+  });
+
+  it("can't claim a repeat without a quote for each of two people", async () => {
+    const chat = { ...chatOf(2, ...Array(9).fill(start), ["Q?", "i stopped replying to riya. nisha was nice, i just went quiet", "close"]) } as Chat;
+    const claims = (they_did: string[][]): AiReply => ({ ...read(["i stopped replying", "i just went quiet"]), people: they_did.map((t, i) => ({ who: `p${i}`, what_happened: "", they_did: t })) });
+    const repeats = (a: AiReply): AiReply => ({ ...a, reply: { ...(a.reply as ReadReply), basis: "repeats" } });
+    expect(check(repeats(claims([["i stopped replying"], ["i just went quiet"]])), chat)).toEqual({ serious: [], minor: [] });
+    const tries: Chat[] = [];
+    const reply = await nextReply(chat, async c => { tries.push(c); return tries.length > 1 ? claims([]) : repeats(claims([["i stopped replying"]])); });
+    expect([tries.length, tries[1].noRepeat, (reply.reply as ReadReply).basis]).toEqual([2, true, "varies"]);
+    // Better to ask them to send it again than to show a repeat that isn't there.
+    const failing: Ask = async (_, note) => { if (note) throw new NoAnswer("down"); return repeats(claims([["i stopped replying"]])); };
+    await expect(nextReply(chat, failing)).rejects.toThrow("down");
+    expect(schemaOf(tries[1]).safeParse(repeats(claims([]))).success).toBe(false);
   });
 
   it("leaves a subject alone for good when they ask", () => {
     const left = (a: string) => directive(chatOf(1, [ending[0], a, "ending"])).includes("They want to leave that alone");
-    for (const a of ["i don't want to talk about it", "I'd rather not talk about that", "still raw tbh", "can we skip this", "baat nahi karni", "rehne do yaar", "इस पर बात नहीं करनी"]) expect([a, left(a)]).toEqual([a, true]);
-    for (const a of ["he didn't want to talk about it", "i don't want to talk to him ever again", "i won't discuss money with a guy i just met", "he said we should leave this town", "usne mujhe chhod diya"]) expect([a, left(a)]).toEqual([a, false]);
+    for (const a of ["i don't want to talk about it", "I'd rather not talk about that", "still raw tbh", "can we skip this", "baat nahi karni", "baat nhi krni", "rehne do yaar", "इस पर बात नहीं करनी"]) expect([a, left(a)]).toEqual([a, true]);
+    for (const a of ["he didn't want to talk about it", "i don't want to talk to him ever again", "i won't discuss money with a guy i just met", "he said we should leave this town", "usne mujhe chhod diya", "usne bola rehne do", "maine usko bola chhodo"]) expect([a, left(a)]).toEqual([a, false]);
     const later = chatOf(1, [ending[0], "i don't want to talk about it", "ending"], start);
     expect(directive(later)).toContain("Stay off it");
     expect(enoughTold(chatOf(1, ["Q?", "i don't want to talk about it"], ["Q2?", "i'd rather not talk about it"]))).toBe(false);
   });
 
   it("follows its own rules in the questions it shows the AI", () => {
-    const examples = [...GUIDE.matchAll(/^(?:"[^"]+\?" ?)+$/gm)].flatMap(m => m[0].match(/"[^"]+"/g)!).map(s => s.slice(1, -1));
-    expect(examples.length).toBeGreaterThan(15);
+    const examples = GUIDE.split("\n").filter(l => !l.startsWith("Stuck")).flatMap(l => l.match(/"[^"]+\?"/g) ?? []).map(s => s.slice(1, -1));
+    expect(examples.length).toBeGreaterThan(20);
     for (const text of examples) expect([text, asksFeelings(text), slips(chatOf(0), text, "start")]).toEqual([text, false, []]);
   });
 
@@ -389,7 +446,7 @@ describe("getting to know the person, not one night", () => {
 
 describe("the read", () => {
   const chat = { phase: "asking", after: [], turns: ["I went quiet because she was manipulative", "I just let it go", "I stayed up waiting"].map(answer => ({ question: "", options: [], followUp: false, answer })) } as unknown as Chat;
-  const readWith = (over: Partial<ReadReply>): AiReply => ({ people: [], insult_to: "nobody", reply: { ...(read(["I just let it go", "I stayed up waiting"]).reply as ReadReply), ...over } });
+  const readWith = (over: Partial<ReadReply>): AiReply => ({ people: [], nobody_else: false, insult_to: "nobody", reply: { ...(read(["I just let it go", "I stayed up waiting"]).reply as ReadReply), ...over } });
 
   it("sends back a read that takes sides", () => {
     for (const closing of ["You weren’t imagining it back then.", "What happened there wasn't yours to apologise for.", "It wasn't on you.", "Your hunches were right both times."])
@@ -419,13 +476,13 @@ describe("the read", () => {
 });
 
 describe("insults", () => {
-  const boundary = (insult_to: AiReply["insult_to"] = "you"): AiReply => ({ people: [], insult_to, reply: { kind: "boundary", ask_to_stop: "Be as angry as you want, just don't insult me.", next_question: "What happened after she left?" } });
-  const goodbye = (text = "I'll leave it here. Start a new chat any time.", insult_to: AiReply["insult_to"] = "you"): AiReply => ({ people: [], insult_to, reply: { kind: "goodbye", text } });
+  const boundary = (insult_to: AiReply["insult_to"] = "you"): AiReply => ({ people: [], nobody_else: false, insult_to, reply: { kind: "boundary", ask_to_stop: "Be as angry as you want, just don't insult me.", next_question: "What happened after she left?" } });
+  const goodbye = (text = "I'll leave it here. Start a new chat any time.", insult_to: AiReply["insult_to"] = "you"): AiReply => ({ people: [], nobody_else: false, insult_to, reply: { kind: "goodbye", text } });
   /** Stands in for the AI's own judgement: here only lines starting with "@you" are aimed at the chat. */
   const judge: Ask = async chat => {
     const said = chat.phase === "after" ? chat.after[chat.after.length - 1].you : chat.turns[chat.turns.length - 1].answer!;
     if (said.startsWith("@you")) return chat.warned ? goodbye() : boundary();
-    return chat.phase === "after" ? { people: [], insult_to: "nobody", reply: { kind: "talk", text: "Got it." } } : obedient(chat);
+    return chat.phase === "after" ? { people: [], nobody_else: false, insult_to: "nobody", reply: { kind: "talk", text: "Got it." } } : obedient(chat);
   };
   const go = async (view: View | null, text: string, ask = judge) => (await (await post({ chat: view?.chat, text }, deps({ ask }))).json()) as View & { error?: string };
 
@@ -494,7 +551,7 @@ describe("insults", () => {
     const fits = (ai: AiReply, warned?: true) => schemaOf({ ...chat, warned }).safeParse(ai).success;
     expect([fits(boundary()), fits(goodbye()), fits(boundary(), true), fits(goodbye(), true)]).toEqual([true, false, false, true]);
     // A warning always has to ask them to stop.
-    expect(check({ people: [], insult_to: "you", reply: { kind: "boundary", ask_to_stop: "", next_question: "What happened?" } }, chat).serious).toHaveLength(1);
+    expect(check({ people: [], nobody_else: false, insult_to: "you", reply: { kind: "boundary", ask_to_stop: "", next_question: "What happened?" } }, chat).serious).toHaveLength(1);
   });
 
   it("never says goodbye to someone who only insulted an ex", async () => {
@@ -522,7 +579,7 @@ describe("slow replies", () => {
     hear(c, "single");
     return c;
   };
-  const either: AiReply = { people: [], insult_to: "nobody", reply: { kind: "question", text: "Was it him or you?", follow_up: false, asks: "facts", area: "start" } };
+  const either: AiReply = { people: [], nobody_else: false, insult_to: "nobody", reply: { kind: "question", text: "Was it him or you?", follow_up: false, asks: "facts", area: "start" } };
 
   it("gives both tries one time limit between them", async () => {
     let t = 0;
@@ -733,7 +790,7 @@ describe("saving the chat", () => {
   it("saves the AI's own help reply with the chat too", async () => {
     const { chats, store } = recorder();
     const help = { kind: "support" as const, text: "Please reach out to someone you trust right now." };
-    const d = deps({ store, ask: async chat => (chat.turns.length > 2 ? ({ people: [], insult_to: "nobody", reply: help } as AiReply) : obedient(chat)) });
+    const d = deps({ store, ask: async chat => (chat.turns.length > 2 ? ({ people: [], nobody_else: false, insult_to: "nobody", reply: help } as AiReply) : obedient(chat)) });
     const say = noticed(d);
     let view = await say(START);
     while (!view.support && view.chat) view = await say({ chat: view.chat, text: ANSWER });
