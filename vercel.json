@@ -13,6 +13,9 @@
   "functions": {
     "api/pattern.ts": {
       "maxDuration": 120
+    },
+    "api/haiku-test.ts": {
+      "maxDuration": 120
     }
   }
 }
