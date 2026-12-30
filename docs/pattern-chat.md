@@ -172,7 +172,10 @@ dating life it asks about (`area`) and whether it's about someone else (`about`)
   counts only if the answer said something.
 - After 5 questions about one person it is told to ask about someone else (`otherPersonBy`), at most twice
   (`maxOtherPerson`), and never once they've said there is nobody.
-- With one person, a read is possible from question 7 (`onePersonFrom`). With nobody at all, so is an honest ending.
+- With one person, a read is possible from question 7 (`onePersonFrom`). With nobody named by question 5
+  (`nobodyFrom`) it may end honestly: some people have nobody to tell about, and some only joke, advertise or test it.
+- A reply that reads out ten words in a row of its instructions, or a name from its form, is refused (`leaks` in
+  `engine.ts`). The instructions hold no secrets, and they are in this public repository anyway.
 - "I don't want to talk about it" closes that subject for the rest of the chat (`LEAVE_IT`; English, Hinglish and
   Hindi). It is a note to the AI, not a check on its question, but that answer can't be quoted.
 

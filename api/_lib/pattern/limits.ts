@@ -22,6 +22,8 @@ export const CAPS = {
   maxOtherPerson: 2,
   /** Plenty of people have one relationship to talk about, or none. From here on that is enough for an honest ending. */
   onePersonFrom: 7,
+  /** With nobody named by now it may stop asking: some have nobody to tell about, some only joke, advertise or test it. */
+  nobodyFrom: 5,
   /** Times the read can be redone after "that's not really me". */
   maxRevisions: 1,
   /** Messages they can send after the read. */

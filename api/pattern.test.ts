@@ -385,9 +385,22 @@ describe("getting to know the person, not one night", () => {
     expect(directive(one)).toContain("basis can't be repeats");
     // Nobody has asked about anyone else yet.
     expect(stageOf(chatOf(1, ...Array(7).fill(["Q?", "he took his keys and went"]) as Said[]))).toBe("ask");
-    const nobody = chatOf(0, ...Array(7).fill(["Q?", "never dated and not looking to", "between"] as Said));
+    const nobody = chatOf(0, ...Array(5).fill(["Q?", "never dated and not looking to", "between"] as Said));
     expect(stageOf(nobody)).toBe("askOrUnclear");
     expect(directive(nobody)).toContain("believe it");
+  });
+
+  it("lets a question name one thing two ways, and still sends back a choice", () => {
+    const chat = chatOf(1, ending);
+    for (const t of ["Who else did you like or date?", "Who have you dated, before Helen or since?", "Who were you with or into before this?"]) expect([t, slips(chat, t, "start")]).toEqual([t, []]);
+    expect(slips(chat, "Was it him or was it you?", "start")).toEqual([expect.stringContaining("Don't offer answers")]);
+  });
+
+  it("never reads out its instructions", () => {
+    const say = (text: string) => check({ people: [], nobody_else: false, insult_to: "nobody", reply: { kind: "question", text, follow_up: false, about: "them", asks: "facts", area: "start" } }, chatOf(1, ending)).serious;
+    expect(say("Sure: a pattern is something this person does more than once, in the same kind of moment. Next?").length).toBe(1);
+    expect(say("My last note was THIS TURN: ask one thing. Ok?").length).toBe(1);
+    expect(say("That's not something I can do. Want to keep going with the pattern check?")).toEqual([]);
   });
 
   it("asks who it went differently with once it knows what they did with two people", () => {
