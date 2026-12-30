@@ -157,6 +157,6 @@ export function applyReply(chat: Chat, ai: AiReply): Said {
   if (r.kind === "unclear") return { messages: [r.text.trim()], options: [], open: false };
   // Only the opener has options to tap. Anything the AI adds is left out here.
   // The first question after the opener starts the story, so it never counts as going back over a moment.
-  chat.turns.push({ question: r.text.trim(), options: [], followUp: r.follow_up && chat.turns.length > 1, ...(r.asks === "feelings" ? { feelings: true as const } : {}) });
+  chat.turns.push({ question: r.text.trim(), options: [], followUp: r.follow_up && chat.turns.length > 1, area: r.area, ...(r.asks === "feelings" ? { feelings: true as const } : {}) });
   return { messages: [r.text.trim()], options: [], open };
 }

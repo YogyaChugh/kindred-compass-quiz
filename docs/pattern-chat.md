@@ -1,7 +1,8 @@
 # Pattern chat
 
 A chat about someone's own dating life. After 6 to 10 of its questions it tells them the pattern
-it sees, backed by their own words. It uses the original project's rules and Claude Haiku 5.5.
+it sees, backed by their own words. It uses the original project's rules, a guide to finding patterns (see
+"The guide") and Claude Haiku 5.5.
 It is the site's main page and opens straight into the conversation.
 
 ## Try it on localhost
@@ -19,6 +20,7 @@ All in `api/_lib/pattern/limits.ts` and enforced by the server.
 | Cap | Value |
 | --- | --- |
 | Questions before a read | 6 at least, 10 at most, counting the opener. Visitors never see the count |
+| Parts of their dating life | 3 before a pattern, unless it's question 10 (see "The guide") |
 | Different people they dated | 2 before question 10. At 10 the read is given anyway and the AI is told to call it an early read |
 | Quotes behind a read | At least 2, checked word for word against their answers |
 | After the read | They can send 4 more messages, and the read can be corrected once |
@@ -122,6 +124,36 @@ A pattern needs something to go on: two answers of 4 words or more, or 20 words 
 replies count for nothing. If there still isn't enough after question 10, or next to nothing after
 question 6, the chat says so honestly, gives no pattern and offers a new chat. The numbers are
 `storyWords`, `minStories` and `minWords` in `limits.ts`.
+
+## The guide
+
+`guide.ts` tells the AI how to find a pattern: what counts as one, nine parts of a dating life to look in,
+how to move between them, what to leave alone when it hurts, and how to test its guess before giving it.
+It replaces the 134 ready-made patterns from the quiz (`supabase/functions/analyze-patterns/patterns.ts`,
+still used by the quiz). Those were conclusions to match people to, mostly about attraction, and they took
+up over half of what the AI reads each turn.
+
+| Part of the guide | What it rests on |
+| --- | --- |
+| A pattern is a repeated move, not who they are | Across partners, how a relationship goes is only weakly the same (Johnson and Neyer 2019, 554 people, correlations of .04 to .31) |
+| Same spot, their move, what follows | Interview methods that read repeated themes across stories (Core Conflictual Relationship Theme) |
+| Ask what happened, not why | People often can't say why (Nisbett and Wilson 1977); "why" after something bad made mood worse than "how" in lab studies (Watkins 2008) |
+| Try to prove the guess wrong | Interviewers with a guess ask questions that confirm it, even when paid to be accurate (Snyder and Swann 1978) |
+| Never the scene, never why they stayed | WHO guidance on listening to someone who has been hurt; going back over a separation made it worse for people who brood (Sbarra 2013) |
+| A read that wouldn't fit just anyone | People accept vague, kind descriptions as accurate (the Barnum effect) |
+| The server repeats what's been covered | Chat models lose the middle of longer chats (Laban 2025, 15 models) |
+
+The AI says with each question which part it asks about (`area`). The server keeps count and tells it before
+each question what it has asked about and what is left. All in `limits.ts`:
+
+- At most 3 questions about one part, and never 3 in a row (`maxPerArea`, `maxAreaInRow`). One more is sent back once.
+- At least 3 parts before a pattern (`minAreas`), unless it's question 10.
+- After 5 questions about one person it is told to ask about someone else (`otherPersonBy`).
+- "I don't want to talk about it" closes that subject for the rest of the chat (`LEAVE_IT` in `engine.ts`; English,
+  Hinglish and Hindi). It is a note to the AI, not a check on its reply.
+
+The count rests on the AI's own word for which part a question is about, so a wrong label can let a repeat through.
+The rule below, on moments and feelings, still catches many of those.
 
 ## When it asks more, and when it moves on
 

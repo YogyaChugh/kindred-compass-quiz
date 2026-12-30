@@ -11,6 +11,13 @@ export const CAPS = {
   minWords: 20,
   /** How often a chat may ask how they felt, what they were thinking or why. To them that is one question. */
   maxFeelings: 2,
+  /** Questions about one part of their dating life (see AREAS in guide.ts), in all and in a row. */
+  maxPerArea: 3,
+  maxAreaInRow: 2,
+  /** Parts it asks about before it may give a pattern. At question 10 it gives one anyway. */
+  minAreas: 3,
+  /** From here on, a chat that has only heard about one person asks about someone else. */
+  otherPersonBy: 5,
   /** Times the read can be redone after "that's not really me". */
   maxRevisions: 1,
   /** Messages they can send after the read. */

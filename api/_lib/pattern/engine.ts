@@ -1,4 +1,5 @@
 import { z } from "zod/v4";
+import { AREA_NAMES, AREAS, type Area } from "./guide.js";
 import { CAPS } from "./limits.js";
 
 /** The chat itself: whose turn it is, what the AI may do next, and whether its reply is acceptable. */
@@ -6,7 +7,8 @@ import { CAPS } from "./limits.js";
 const Person = z.object({ who: z.string(), what_happened: z.string() });
 const Question = z.object({
   kind: z.literal("question"),
-  // Before the text, so both are decided before the question is written.
+  // Before the text, so all three are decided before the question is written.
+  area: z.enum(AREA_NAMES),
   follow_up: z.boolean(),
   asks: z.enum(["facts", "feelings"]),
   text: z.string(),
@@ -65,6 +67,8 @@ export interface AiReply {
 export interface Turn {
   question: string;
   options: string[];
+  /** The part of their dating life it asked about. The opener has none, nor do chats from before the guide. */
+  area?: Area;
   /** It stayed on the same moment as the question before it. */
   followUp: boolean;
   /** The AI's own word that it asked how they felt, what they were thinking or why. */
@@ -97,7 +101,7 @@ export function stageOf(chat: Chat): Stage {
   const asked = chat.turns.length;
   if (asked >= CAPS.minQuestions && wordsTold(chat) < CAPS.storyWords) return "unclear";
   if (asked >= CAPS.maxQuestions) return enoughTold(chat) ? "read" : "unclear";
-  if (asked < CAPS.minQuestions || chat.people < CAPS.minPeople || !enoughTold(chat)) return "ask";
+  if (asked < CAPS.minQuestions || chat.people < CAPS.minPeople || !enoughTold(chat) || !exploredEnough(chat)) return "ask";
   return "askOrRead";
 }
 
@@ -126,13 +130,31 @@ export const isLost = (t?: Turn) => {
   return rest.split(" ").length <= 1 || ABOUT_WHAT.test(rest);
 };
 /** What this answer tells us, in words. Our own wording and "idk" count for nothing. */
-const told = (t?: Turn) => (t?.answer === undefined || t.insult || tapped(t) || isLost(t) ? 0 : countWords(t.answer));
+const told = (t?: Turn) => (t?.answer === undefined || t.insult || tapped(t) || isLost(t) || (leftAlone(t) && countWords(t.answer) <= 10) ? 0 : countWords(t.answer));
 const isShort = (t?: Turn) => t?.answer !== undefined && !tapped(t) && told(t) < CAPS.storyWords;
 const wordsTold = (chat: Chat) => chat.turns.reduce((n, t) => n + told(t), 0);
 
 /** Without this a read would be made up out of one-word answers. */
 export const enoughTold = (chat: Chat) =>
   chat.turns.filter(t => told(t) >= CAPS.storyWords).length >= CAPS.minStories || wordsTold(chat) >= CAPS.minWords;
+
+const areasAsked = (chat: Chat) => chat.turns.map(t => t.area).filter((a): a is Area => !!a);
+/** One story from one side isn't a person. A chat that never said which parts it asked about isn't held up. */
+const exploredEnough = (chat: Chat) => {
+  const asked = areasAsked(chat);
+  return !asked.length || new Set(asked).size >= CAPS.minAreas;
+};
+/** Asked about enough: three times in the chat, or in both of the last two questions. */
+export const isFull = (chat: Chat, area: Area) => {
+  const asked = areasAsked(chat);
+  const recent = chat.turns.slice(-CAPS.maxAreaInRow);
+  return asked.filter(a => a === area).length >= CAPS.maxPerArea || (recent.length === CAPS.maxAreaInRow && recent.every(t => t.area === area));
+};
+
+/** They asked to leave a subject alone. It stays closed for the rest of the chat. */
+const LEAVE_IT =
+  /\b(don'?t|do not|rather not|can we not|won'?t) ((really|even) )?((want|wanna|like|need) )?(to )?(talk|go into|get into|discuss|go there)( about)?( (it|this|that|him|her|them|any ?more|now|right now|again|please))*\W*$|\b(too|still) (painful|raw)\b|\bnone of your business\b|\b(let'?s|can we) (skip|leave|drop) (it|this|that)\b|\b(baat nahi karni|nahi batana|rehne do|chh?odo)\b|(बात नहीं करनी|नहीं बताना|रहने दो|छोड़ो)/iu;
+const leftAlone = (t?: Turn) => t?.answer !== undefined && !tapped(t) && LEAVE_IT.test(straight(t.answer));
 
 /** How many times in a row they have just said they don't know. */
 const stuckFor = (chat: Chat) => {
@@ -166,7 +188,7 @@ const FED_UP =
 /** They have nothing more to say about this moment, or we have asked about it enough. */
 export const mustMoveOn = (chat: Chat) => {
   const last = chat.turns[chat.turns.length - 1];
-  return !!last && (last.followUp || isLost(last) || FED_UP.test(straight(last.answer ?? "")));
+  return !!last && (last.followUp || isLost(last) || leftAlone(last) || FED_UP.test(straight(last.answer ?? "")));
 };
 
 /**
@@ -199,6 +221,22 @@ const latest = (chat: Chat) => (chat.phase === "after" ? chat.after[chat.after.l
 const RETOLD = /\b(said|saying|say|texted|wrote|yelled|screamed|shouted|(told|tell|telling|called) (her|him|them|my)|(her|his|their) face|bola|boli|bolna|kaha|kehna|dije|decirle)\b|(कहा|बोला|कहना|बोलना)/iu;
 const MEANT_FOR = "Their latest message may be about what they said, or wanted to say, to someone. If it is, an insult in it is for that person, not for you.";
 
+/** Which parts it has asked about, and which are left. The AI forgets this in a longer chat; the server doesn't. */
+function areaNote(chat: Chat): string {
+  const asked = areasAsked(chat);
+  if (!asked.length) return "";
+  const left = AREA_NAMES.filter(a => !asked.includes(a));
+  const full = AREA_NAMES.filter(a => isFull(chat, a));
+  const had = [...new Set(asked)].map(a => `${a} (${asked.filter(b => b === a).length})`).join(", ");
+  return [
+    `Parts you have asked about: ${had}. Not yet: ${left.join(", ")}.`,
+    full.length ? `You have had enough of ${full.join(" and ")}, so go to another part.` : "",
+    // Not a queue: it only matters which one their words lead to.
+    "Go where their last answer leads.",
+    chat.turns.length >= CAPS.minQuestions - 1 && !asked.includes("different") ? "You haven't checked your hunch yet: ask about someone or some time it went differently." : "",
+  ].filter(Boolean).join(" ");
+}
+
 function turnNote(chat: Chat): string {
   const asked = chat.turns.length;
   const stage = stageOf(chat);
@@ -219,14 +257,19 @@ function turnNote(chat: Chat): string {
     return "They have told you too little to see a pattern, so don't guess one, name one or hint at one. Tell them so in two or three short, warm sentences, without making it their fault. Say they can start again any time, and that one real story about one person is enough to begin with. Don't ask anything.";
   }
   const lines = [`You have asked ${asked} of at most ${CAPS.maxQuestions} questions. They never see this count, so never mention it.`];
-  if (chat.people < CAPS.minPeople && asked >= 2) lines.push("You have not heard about two different people yet. Work towards a second one.");
+  if (chat.people < CAPS.minPeople && asked >= 2)
+    lines.push(asked >= CAPS.otherPersonBy ? "You have only heard about one person. Ask about someone else now." : "You have not heard about two different people yet. Work towards a second one.");
+  const areas = areaNote(chat);
+  if (areas) lines.push(areas);
   if (tapped(chat.turns[asked - 1])) lines.push("They tapped a ready-made reply, so all you have is the topic. Ask what actually happened, so they tell it themselves.");
   const stuck = stuckFor(chat);
   if (stuck) lines.push("They don't know, and that's their answer. Leave that moment alone. Pick a different angle from EASIER QUESTIONS, one you haven't used, and keep it small.");
+  else if (leftAlone(chat.turns[asked - 1])) lines.push("They want to leave that alone. Say that's fine in a few words, and ask about something lighter.");
   else if (FED_UP.test(straight(latest(chat)))) lines.push("They may be telling you that you already asked. If so, own it in a few words.");
   if (stuck > 1) lines.push(`That is ${stuck} in a row. Ask for one plain thing that happened.`);
   else if (!stuck && isShort(chat.turns[asked - 1]) && isShort(chat.turns[asked - 2])) lines.push("Their answers are very short. Ask about one real moment, not how things are in general.");
   if (mustMoveOn(chat)) lines.push("Move on now: another person, another time or how something started. follow_up is false.");
+  if (chat.turns.slice(0, -1).some(leftAlone)) lines.push("Earlier they asked to leave a subject alone. Stay off it.");
   if (noMoreFeelings(chat)) lines.push("Don't ask how they felt, what they were thinking or why, in any wording. asks is facts.");
   lines.push("They answer in their own words, so don't put possible answers in the question.");
   lines.push(
@@ -301,6 +344,7 @@ export function check(ai: AiReply, chat: Chat): Problems {
     if (EITHER_OR.test(r.text)) minor.push("Don't offer answers to choose from in the question. Ask it open.");
     if (chat.turns.some(t => words(t.question) === words(r.text))) serious.push("You already asked that. Ask something new.");
     else if (chat.turns.some(t => sameAsk(t.question, r.text))) minor.push("You already asked that in other words. Ask about something else.");
+    if (isFull(chat, r.area)) minor.push(`You have asked enough about ${AREAS[r.area]}. Ask about another part of their dating life.`);
     if (r.follow_up && mustMoveOn(chat)) minor.push("Leave that moment. Ask about another person, another time or how something started.");
     if ((r.asks === "feelings" || asksFeelings(r.text)) && noMoreFeelings(chat)) minor.push("Don't ask how they felt, what they were thinking or why again. Ask for something that happened.");
     if (BANNED.test(r.text)) minor.push("Don't use words your rules ban, or clinical terms.");

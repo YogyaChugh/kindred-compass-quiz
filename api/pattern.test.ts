@@ -2,9 +2,10 @@ import Anthropic from "@anthropic-ai/sdk";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GET, handle, type Deps, type View } from "./pattern";
 import { applyReply, GOODBYE, hear, newChat, NoAnswer, nextReply, toMessages, type Ask } from "./_lib/pattern/turn";
-import { asksFeelings, check, directive, enoughTold, isLost, mustMoveOn, noMoreFeelings, oneQuestion, sameAsk, saidIt, schemaOf, stageOf, trimRead, type ReadReply, type AiReply, type Chat } from "./_lib/pattern/engine";
+import { asksFeelings, check, directive, enoughTold, isFull, isLost, mustMoveOn, noMoreFeelings, oneQuestion, sameAsk, saidIt, schemaOf, stageOf, trimRead, type ReadReply, type AiReply, type Chat } from "./_lib/pattern/engine";
 import { CAPS, MemoryCounter } from "./_lib/pattern/limits";
 import { connect, haiku } from "./_lib/pattern/ai";
+import { AREA_NAMES, GUIDE, type Area } from "./_lib/pattern/guide";
 import { OPENER_OPTIONS } from "./_lib/pattern/opener";
 import type { Mailer, Store } from "./_lib/destinations";
 import { cleanEmail, inboxOf, patternEmail } from "./_lib/pattern/email";
@@ -33,7 +34,7 @@ afterEach(() => {
 const ask = (n: number, people = 2): AiReply => ({
   people: Array.from({ length: people }, (_, i) => ({ who: `person ${i}`, what_happened: "x" })),
   insult_to: "nobody",
-  reply: { kind: "question", text: `Question number ${n}?`, follow_up: false, asks: "facts" },
+  reply: { kind: "question", text: `Question number ${n}?`, follow_up: false, asks: "facts", area: AREA_NAMES[n % AREA_NAMES.length] },
 });
 const read = (quotes = ["I just went flat", "she got keen"]): AiReply => ({
   people: [],
@@ -195,7 +196,7 @@ describe("options", () => {
   });
 
   it("sends back a question that offers answers in its wording", () => {
-    const q = (text: string) => check({ people: [], insult_to: "nobody", reply: { kind: "question", text, follow_up: false, asks: "facts" } }, chatOf(["single"])).minor.length;
+    const q = (text: string) => check({ people: [], insult_to: "nobody", reply: { kind: "question", text, follow_up: false, asks: "facts", area: "start" } }, chatOf(["single"])).minor.length;
     expect([q("Was it him or you?"), q("Do you chase, or pull back?")]).toEqual([1, 1]);
     expect([q("What happened in that week or so?"), q("Him or me, ha. What did you say?")]).toEqual([0, 0]);
   });
@@ -250,7 +251,7 @@ describe("not asking the same thing again", () => {
   type Said = [question: string, answer: string, more?: Partial<Chat["turns"][number]>];
   const chatOf = (...turns: Said[]) =>
     ({ phase: "asking", people: 0, after: [], turns: turns.map(([question, answer, more]) => ({ question, options: [], followUp: false, answer, ...more })) }) as unknown as Chat;
-  const q = (text: string, asks: "facts" | "feelings" = "facts", follow_up = false): AiReply => ({ people: [], insult_to: "nobody", reply: { kind: "question", text, follow_up, asks } });
+  const q = (text: string, asks: "facts" | "feelings" = "facts", follow_up = false, area: Area = "start"): AiReply => ({ people: [], insult_to: "nobody", reply: { kind: "question", text, follow_up, asks, area } });
   const slips = (chat: Chat, ...a: Parameters<typeof q>) => check(q(...a), chat).minor.length;
 
   it("knows a question about feelings, thoughts or reasons, however it's worded", () => {
@@ -321,6 +322,68 @@ describe("not asking the same thing again", () => {
   it("carries on with a chat that was started before this rule", () => {
     const old = chatOf(["What did you feel then?", "sad"]);
     expect([noMoreFeelings(old), schemaOf(old).safeParse(q("Who came before her?")).success]).toEqual([true, true]);
+  });
+});
+
+describe("getting to know the person, not one night", () => {
+  type Said = [question: string, answer: string, area?: Area];
+  const chatOf = (people: number, ...turns: Said[]) =>
+    ({ phase: "asking", people, after: [], turns: turns.map(([question, answer, area]) => ({ question, options: [], followUp: false, answer, area })) }) as unknown as Chat;
+  const ending: Said = ["How did it end?", "she left without saying a word", "ending"];
+  const start: Said = ["How did you two start?", "she texted me first at work", "start"];
+  const slips = (chat: Chat, text: string, area: Area) => check({ people: [], insult_to: "nobody", reply: { kind: "question", text, follow_up: false, asks: "facts", area } }, chat).minor;
+
+  it("leaves a part after two questions in a row, or three in the chat", () => {
+    expect([isFull(chatOf(1, ending), "ending"), isFull(chatOf(1, ending, ending), "ending"), isFull(chatOf(1, ending, ending, start), "ending"), isFull(chatOf(1, ending, start, ending, start, ending, start), "ending")]).toEqual([false, true, false, true]);
+    const chat = chatOf(1, ending, ending);
+    expect(slips(chat, "What did you do the rest of that night?", "ending")).toEqual([expect.stringContaining("how it stopped")]);
+    expect(slips(chat, "Who did the texting at the beginning?", "start")).toEqual([]);
+  });
+
+  it("tells the AI what it has asked about and what is left", () => {
+    const note = directive(chatOf(1, ["Opener", "single now"], ending, ending));
+    expect(note).toContain("Parts you have asked about: ending (2). Not yet: start, unsure, close, needs, friction, between, different, around.");
+    expect(note).toContain("enough of ending");
+    expect(directive(chatOf(0, ["Opener", "single now"]))).not.toContain("Parts you have asked about");
+  });
+
+  it("gives no pattern before three parts, and stops waiting at the last question", () => {
+    const two = [ending, start, ending, start, ending, start];
+    expect(stageOf(chatOf(2, ...two))).toBe("ask");
+    expect(stageOf(chatOf(2, ...two, ["What do you do when you like someone now?", "I just wait for them", "between"]))).toBe("askOrRead");
+    expect(stageOf(chatOf(2, ...two, ...two.slice(0, 4)))).toBe("read");
+    // Started before the guide: nothing says which parts were asked about.
+    expect(stageOf(chatOf(2, ...two.map(([q, a]): Said => [q, a])))).toBe("askOrRead");
+  });
+
+  it("asks about someone else once five questions went to one person", () => {
+    expect(directive(chatOf(1, ending, start, ending, start))).toContain("Work towards a second one");
+    expect(directive(chatOf(1, ending, start, ending, start, ending))).toContain("Ask about someone else now");
+  });
+
+  it("checks its hunch before the read", () => {
+    const five = [ending, start, ending, start, ending];
+    expect(directive(chatOf(2, ...five))).toContain("haven't checked your hunch");
+    expect(directive(chatOf(2, ...five, ["Who was easiest?", "a girl from college", "different"]))).not.toContain("haven't checked your hunch");
+  });
+
+  it("leaves a subject alone for good when they ask", () => {
+    const left = (a: string) => directive(chatOf(1, [ending[0], a, "ending"])).includes("They want to leave that alone");
+    for (const a of ["i don't want to talk about it", "I'd rather not talk about that", "still raw tbh", "can we skip this", "baat nahi karni", "rehne do yaar", "इस पर बात नहीं करनी"]) expect([a, left(a)]).toEqual([a, true]);
+    for (const a of ["he didn't want to talk about it", "i don't want to talk to him ever again", "i won't discuss money with a guy i just met", "he said we should leave this town", "usne mujhe chhod diya"]) expect([a, left(a)]).toEqual([a, false]);
+    const later = chatOf(1, [ending[0], "i don't want to talk about it", "ending"], start);
+    expect(directive(later)).toContain("Stay off it");
+    expect(enoughTold(chatOf(1, ["Q?", "i don't want to talk about it"], ["Q2?", "i'd rather not talk about it"]))).toBe(false);
+  });
+
+  it("follows its own rules in the questions it shows the AI", () => {
+    const examples = [...GUIDE.matchAll(/^(?:"[^"]+\?" ?)+$/gm)].flatMap(m => m[0].match(/"[^"]+"/g)!).map(s => s.slice(1, -1));
+    expect(examples.length).toBeGreaterThan(15);
+    for (const text of examples) expect([text, asksFeelings(text), slips(chatOf(0), text, "start")]).toEqual([text, false, []]);
+  });
+
+  it("names every part in the guide", () => {
+    for (const a of AREA_NAMES) expect(GUIDE).toContain(`\n${a}: `);
   });
 });
 
@@ -459,7 +522,7 @@ describe("slow replies", () => {
     hear(c, "single");
     return c;
   };
-  const either: AiReply = { people: [], insult_to: "nobody", reply: { kind: "question", text: "Was it him or you?", follow_up: false, asks: "facts" } };
+  const either: AiReply = { people: [], insult_to: "nobody", reply: { kind: "question", text: "Was it him or you?", follow_up: false, asks: "facts", area: "start" } };
 
   it("gives both tries one time limit between them", async () => {
     let t = 0;
@@ -472,14 +535,14 @@ describe("slow replies", () => {
     let t = 0;
     const late = (r: AiReply): Ask => async () => { t += CAPS.replyMs - 1_000; return r; };
     expect(await nextReply(chat(), late(either), () => t)).toEqual(either);
-    const empty: AiReply = { ...either, reply: { kind: "question", text: "", follow_up: false, asks: "facts" } };
+    const empty: AiReply = { ...either, reply: { kind: "question", text: "", follow_up: false, asks: "facts", area: "start" } };
     expect(await nextReply(chat(), late(empty), () => t).catch(e => e.message)).toBe("out of time");
   });
 
   it("cuts a second question itself instead of asking the AI again", async () => {
     let tries = 0;
-    const twice: Ask = async () => { tries++; return { ...either, reply: { kind: "question", text: "Ouch. What happened after that? Did you talk?", follow_up: false, asks: "facts" } }; };
-    expect([(await nextReply(chat(), twice)).reply, tries]).toEqual([{ kind: "question", text: "Ouch. What happened after that?", follow_up: false, asks: "facts" }, 1]);
+    const twice: Ask = async () => { tries++; return { ...either, reply: { kind: "question", text: "Ouch. What happened after that? Did you talk?", follow_up: false, asks: "facts", area: "start" } }; };
+    expect([(await nextReply(chat(), twice)).reply, tries]).toEqual([{ kind: "question", text: "Ouch. What happened after that?", follow_up: false, asks: "facts", area: "start" }, 1]);
     expect(oneQuestion("Really? What did you say?")).toBe("Really? What did you say?");
   });
 });
@@ -725,7 +788,7 @@ describe("what the AI is told", () => {
   it("keeps the original rules and drops the tree it never had", () => {
     expect(SYSTEM_PROMPT).toContain("Sound like a person, not a product.");
     expect(SYSTEM_PROMPT).toContain("Do not make definitive psychological diagnoses");
-    expect(SYSTEM_PROMPT).toContain("Once interest feels certain, attraction drops for you");
+    expect(SYSTEM_PROMPT).toContain(GUIDE);
     expect(SYSTEM_PROMPT).not.toContain("Pattern Checker Sequence v2");
     expect(SYSTEM_PROMPT).not.toContain("[ANALYSIS]");
   });
