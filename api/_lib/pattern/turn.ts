@@ -1,5 +1,5 @@
 import { CAPS } from "./limits.js";
-import { asks, check, directive, linesOf, movesOf, nameOf, oneQuestion, stageOf, trimRead, type AiReply, type Chat, type ReadReply } from "./engine.js";
+import { asks, check, directive, linesOf, missing, notesOf, oneQuestion, stageOf, trimRead, type AiReply, type Chat, type ReadReply } from "./engine.js";
 import { OPENER, OPENER_OPTIONS } from "./opener.js";
 
 /** One turn of the chat, whichever way the AI is reached. Nothing here needs a server. */
@@ -14,18 +14,23 @@ export type Ask = (chat: Chat, note?: string, ms?: number) => Promise<AiReply>;
 
 export class NoAnswer extends Error {}
 
+/** Our own note to the AI goes in this tag at the end of the chat, so nothing a visitor types may look like it. */
+export const NOTE_TAG = "app_note";
+const typed = (text: string) => text.replace(/<\s*\/?\s*app_note/gi, "(");
+
+/** The chat so far. The last message is our own note: what to do right now (directive in engine.ts). */
 export function toMessages(chat: Chat, note?: string): AiMessage[] {
   const messages: AiMessage[] = [{ role: "user", content: "Hi." }];
   for (const t of chat.turns) {
     messages.push({ role: "assistant", content: t.options.length ? `${t.question}\n(Options: ${t.options.join(" / ")})` : t.question });
-    messages.push({ role: "user", content: t.answer ?? "" });
+    messages.push({ role: "user", content: typed(t.answer ?? "") });
   }
   if (chat.sent) messages.push({ role: "assistant", content: chat.sent });
   for (const a of chat.after) {
-    messages.push({ role: "user", content: a.you });
+    messages.push({ role: "user", content: typed(a.you) });
     if (a.reply) messages.push({ role: "assistant", content: a.reply });
   }
-  const system = note ? `${directive(chat)} Your last try was rejected: ${note}` : directive(chat);
+  const system = note ? `${directive(chat)}\n\nYour last try was sent back: ${note}` : directive(chat);
   messages.push({ role: "system", content: system });
   return messages;
 }
@@ -47,8 +52,8 @@ export async function nextReply(chat: Chat, ask: Ask, now: () => number = Date.n
     log(1, broke);
     return first;
   }
-  // It claimed a repeat its quotes don't show. Take that choice away rather than ask it to be careful.
-  const again: Chat = p1.unproven ? { ...chat, noRepeat: true } : chat;
+  // It named a pattern its quotes don't show. Take that choice away rather than ask it to be careful.
+  const again: Chat = p1.unproven ? { ...chat, only: p1.unproven } : chat;
   let second: AiReply;
   try {
     if (left() < CAPS.minAttemptMs) throw new NoAnswer("out of time");
@@ -59,7 +64,7 @@ export async function nextReply(chat: Chat, ask: Ask, now: () => number = Date.n
     throw e;
   }
   const p2 = check(second, chat);
-  if (!p2.serious.length) return second;
+  if (!p2.serious.length && !p2.unproven) return second;
   if (!p1.serious.length && !p1.unproven) return first;
   throw new NoAnswer(`rules broken twice: ${p2.serious.join(" ")}`);
 }
@@ -88,17 +93,15 @@ const readMessages = (r: ReadReply) => {
   const [first, second] = r.evidence.map(quoted);
   // Functions, because a "$" in someone's words means something to replace().
   const because = linesOf(r).because.replace(/\{([12])\}/g, (_, n) => (n === "1" ? first : second));
-  return [`${r.mirror.trim()} ${r.insight.trim()}`, because, `${r.nudge.trim()} ${r.closing.trim()}`, linesOf(r).ask];
+  return [r.mirror.trim(), because, r.nudge.trim(), linesOf(r).ask];
 };
 
 export const newChat = (id: string, startedAt: number): Chat => ({
   id,
   startedAt,
-  turns: [{ question: OPENER.join(" "), options: OPENER_OPTIONS, followUp: false }],
-  people: 0,
+  turns: [{ question: OPENER.join(" "), options: OPENER_OPTIONS }],
   phase: "asking",
   after: [],
-  revisions: 0,
 });
 
 /** Puts what they typed into the chat. False if it isn't their turn. */
@@ -118,10 +121,12 @@ export function hear(chat: Chat, text: string): boolean {
 /** Writes the AI's reply into the chat and returns what to show. */
 export function applyReply(chat: Chat, ai: AiReply): Said {
   const r = ai.reply;
-  chat.people = Math.max(chat.people, new Set(ai.people.map(p => nameOf(p.who)).filter(Boolean)).size);
-  chat.moves = movesOf(chat, ai.people);
-  if (ai.nobody_else && chat.people === 1) chat.nobodyElse = true;
-  if (chat.people > 1) delete chat.nobodyElse;
+  // What this question is after, going by what was missing when it was asked.
+  const need = r.kind === "question" ? missing(chat).find(m => m.need === r.asks_for)?.key ?? r.asks_for : undefined;
+  const known = (chat.notes ?? []).length;
+  chat.notes = notesOf(chat, ai.people);
+  if (ai.nobody_else) chat.nobodyElse = true;
+  else if (known && chat.notes.length > known) delete chat.nobodyElse;
   if (r.kind === "support") return { messages: [r.text.trim()], options: [], support: true, open: false };
   const open = chat.after.length < CAPS.maxAfter;
   const latest = chat.after[chat.after.length - 1];
@@ -138,7 +143,7 @@ export function applyReply(chat: Chat, ai: AiReply): Said {
       chat.warned = true;
     }
     if (latest) latest.reply = text;
-    else chat.turns.push({ question: text, options: [], followUp: false });
+    else chat.turns.push({ question: text, options: [] });
     return { messages: [text], options: [], open };
   }
   if (r.kind === "read") {
@@ -146,14 +151,15 @@ export function applyReply(chat: Chat, ai: AiReply): Said {
     const messages = readMessages(chat.read);
     if (!open) messages.pop();
     const sent = [chat.read.name, ...messages].join("\n");
-    if (latest) {
-      latest.reply = sent;
-      chat.revisions += 1;
-    } else {
-      chat.sent = sent;
-      chat.phase = "after";
-    }
+    chat.sent = sent;
+    chat.phase = "after";
     return { messages, name: chat.read.name.trim(), options: open ? [linesOf(chat.read).yes, linesOf(chat.read).no] : [], open };
+  }
+  if (r.kind === "nothing") {
+    chat.nothing = true;
+    chat.sent = r.text.trim();
+    chat.phase = "after";
+    return { messages: [chat.sent], options: [], open };
   }
   if (r.kind === "talk") {
     latest.reply = r.text.trim();
@@ -161,7 +167,7 @@ export function applyReply(chat: Chat, ai: AiReply): Said {
   }
   if (r.kind === "unclear") return { messages: [r.text.trim()], options: [], open: false };
   // Only the opener has options to tap. Anything the AI adds is left out here.
-  // The first question after the opener starts the story, so it never counts as going back over a moment.
-  chat.turns.push({ question: r.text.trim(), options: [], followUp: r.follow_up && chat.turns.length > 1, area: r.area, ...(r.about === "someone_else" && chat.people ? { someoneElse: true as const } : {}), ...(r.asks === "feelings" ? { feelings: true as const } : {}) });
+  const other = r.about === "someone_else" && known > 0;
+  chat.turns.push({ question: r.text.trim(), options: [], need, ...(other ? { someoneElse: true as const } : {}), ...(r.asks === "feelings" ? { feelings: true as const } : {}) });
   return { messages: [r.text.trim()], options: [], open };
 }

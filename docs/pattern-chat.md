@@ -1,8 +1,8 @@
 # Pattern chat
 
 A chat about someone's own dating life. After 6 to 10 of its questions it tells them the pattern
-it sees, backed by their own words. It uses the original project's rules, a guide to finding patterns (see
-"The guide") and Claude Haiku 5.5.
+it sees, backed by their own words, or says plainly that nothing repeats. It runs on Claude Haiku 5.5, one call
+per message, and gives it one small job at a time (see "One small job at a time").
 It is the site's main page and opens straight into the conversation.
 
 ## Try it on localhost
@@ -20,10 +20,10 @@ All in `api/_lib/pattern/limits.ts` and enforced by the server.
 | Cap | Value |
 | --- | --- |
 | Questions before a read | 6 at least, 10 at most, counting the opener. Visitors never see the count |
-| Parts of their dating life | 3 before a pattern, 2 once it knows what they did with two people, none at question 10 (see "The guide") |
-| Different people they dated | 2, or from question 7 one, once it has asked if there was anyone else. The read then says it is one story |
+| Asking for the same missing thing | Twice, or once if they said "I don't know" or asked to leave it |
+| Asking if there was anyone else | Twice |
 | Quotes behind a read | At least 2, checked word for word against their answers |
-| After the read | They can send 4 more messages, and the read can be corrected once |
+| After the read | They can send 4 more messages. A correction goes into the same pattern, and there is never a second one |
 | Replies to tap | Under the opener only (see below) |
 | Enough to go on | 2 answers of 4 words or more, or 20 words in all. Otherwise there is no pattern (see below) |
 | Answer length | 500 characters |
@@ -79,7 +79,7 @@ With no settings, nothing is saved and no notice shows.
   still ask what the other person did, because that shows what the visitor was reacting to.
 - **No sides.** It doesn't say who was right or to blame, also when asked to redo the pattern.
 
-These are instructions to the AI in `api/_lib/pattern/rules.ts`. The server sends a reply back once if
+These are instructions to the AI in `CORE`, in `api/_lib/pattern/rules.ts`. The server sends a reply back once if
 it takes sides in English ("you weren't imagining it"), and leaves out quotes that judge someone else.
 It doesn't check for the rest.
 
@@ -98,7 +98,7 @@ chat (`insult_to` in `engine.ts`). The safety word check runs before any of this
 ## How long a reply takes
 
 Most take 2 to 7 seconds. Two things can make one longer: the AI company being slow, and the server sending a
-reply back because it broke a rule. A stuck attempt is dropped after 10 seconds (15 for the pattern) and
+reply back because it broke a rule. A stuck attempt is dropped after 10 seconds (20 for the ending, which the AI thinks harder about) and
 started again, and everything together gets 32 seconds. Two slips are fixed on the spot instead of being sent back:
 a second question in one message is cut, and a made-up quote is dropped when two real ones are left.
 
@@ -118,89 +118,101 @@ the pattern. A question that offers answers in its wording ("was it him or you?"
 
 ## When someone doesn't know what to say
 
-"idk" gets an easier open question from another angle (EASIER QUESTIONS in `rules.ts`), never the same one again.
+"idk" gets a smaller, easier open question, never the same one again.
 
 A pattern needs something to go on: two answers of 4 words or more, or 20 words in all. "idk" and tapped
 replies count for nothing. If there still isn't enough after question 10, or next to nothing after
 question 6, the chat says so honestly, gives no pattern and offers a new chat. The numbers are
 `storyWords`, `minStories` and `minWords` in `limits.ts`.
 
-## The guide
+## One small job at a time
 
-`guide.ts` tells the AI how to find a pattern: what counts as one, how to look for it, where, what to leave alone when
-it hurts, and what it may say at the end. It replaces the 134 ready-made patterns from the quiz
-(`supabase/functions/analyze-patterns/patterns.ts`, still used by the quiz), which gave the AI conclusions to match
-people to. The guide has no list of habits on purpose: the longer the list, the more likely a match by chance.
+The first version sent the AI every rule with every message, about 30,000 letters. On real Haiku that went badly
+(31 December, 8 made-up visitors): it was made to name a pattern even when there was none, and it left the main story
+too early. So now the server decides what the chat still needs, and the AI gets only what this one message takes.
 
-**The method is compare, don't collect.** One person and one real moment, then what the visitor did right then, then
-the same kind of moment with someone else.
+| What the AI reads | Where | How long |
+| --- | --- | --- |
+| Who it is, how it sounds, what it never does, how to fill in the form | `CORE` in `rules.ts`, with every message | About 6,000 letters |
+| Its notes, the one thing to ask for, how to ask it, and a few examples of just that | `directive` in `engine.ts`, `HOW_TO_ASK` and `ASK` in `cards.ts` | About 2,000 letters |
+| At the end: its notes, the two kinds of ending and four examples | `END` in `cards.ts` | About 4,000 letters |
+| After the ending: how to take a correction | `AFTER` in `cards.ts` | About 1,000 letters |
 
-| Part of the guide | What it rests on |
+The note for this message goes last, after what the visitor typed, in an `<app_note>` tag. Nothing a visitor types can
+carry that tag.
+
+### What it asks, and in what order
+
+`missing` in `engine.ts` works it out from the notes:
+
+1. **person:** one person, and one real time with them. The first one they bring up comes first, because that is most
+   often the one that matters.
+2. **did:** what the visitor did then.
+3. **before:** what was going on just before.
+4. **other:** the same kind of moment with someone else. If there is no one else, another time with the same person.
+5. **different:** who it went differently with. Only while it is too early to end.
+
+The AI gets the first two things that are missing, because their latest message may just have answered the first.
+
+### The notes
+
+With each reply the AI updates its notes (`people`): who, what was going on (`going_on`), what the visitor did in their
+own words (`they_did`), and `leave` for someone who hurt, scared or controlled them, has died, or is off limits. The
+server checks them and shows them back next time (`notesOf`):
+
+- Only words the visitor really typed count as what they did, and one sentence counts for one person.
+- Nobody and nothing is dropped because the AI forgot to list it again.
+- Someone marked `leave` stays that way. They are never asked about again, their words aren't shown to the AI at the
+  ending, and quotes about them can't carry a pattern.
+
+### The ending
+
+From question 6, once the notes hold what they did twice, or at question 10. The AI thinks harder about this one message
+(effort `high`). It may always choose either:
+
+- `read`: the same thing twice. `repeats` with two people, or `one_person` twice with the same one, said as one story.
+  The server checks that its quotes cover two moments in the notes. If not, that choice is taken away for the second try.
+- `nothing`: nothing repeats, said plainly, with no name and no tip. The chat stays open for 4 more messages.
+
+`unclear` is for someone who told next to nothing, and ends the chat.
+
+What the server can't check: whether two moments really are the same kind, whether what was going on is noted right, and
+whether the AI spotted that someone was hurting them.
+
+### What it rests on
+
+| Choice | Why |
 | --- | --- |
-| A pattern is a repeated move, not who they are | Across partners, how a relationship goes is only weakly the same (Johnson and Neyer 2019, 554 people, correlations of .04 to .31) |
-| Compare the same moment with two people | Interview methods that read repeated themes across stories (Core Conflictual Relationship Theme) |
+| A short core and one card at a time | Anthropic's advice for skills is to load only the part needed now. Small models follow fewer rules the more they get, and lose more over many turns (arXiv 2507.11538, 2603.01423) |
+| The server picks the move, the AI finds the words | Telling a small model which move to make raised how often it kept to it from 64% to 81% (StoryMI, ACL Findings 2026, simulated chats) |
+| No ending before both moments are there | Models that answer too early do worse (arXiv 2505.06120, appendix F) |
+| Examples instead of long lists of rules | Anthropic's guidance on context |
+| A pattern is a repeated move, not who they are | Across partners, how a relationship goes is only weakly the same (Johnson and Neyer 2019) |
+| Compare the same moment twice | Interview methods that read repeated themes across stories (Core Conflictual Relationship Theme) |
 | Ask what happened, not why | People often can't say why (Nisbett and Wilson 1977) |
-| Try to prove the guess wrong | Interviewers with a guess ask questions that confirm it, even when paid to be accurate (Snyder and Swann 1978) |
-| Things that aren't theirs | In 54 first-hand accounts, only 20 were mainly about the writer's own move |
 | Never the scene, never why they stayed | WHO guidance on listening to someone who has been hurt |
-| A read that wouldn't fit just anyone | People accept vague, kind descriptions as accurate (the Barnum effect) |
-| The server repeats what's been covered | Chat models lose the middle of longer chats (Laban 2025, 15 models) |
 
-### What a read can rest on
+The examples in `cards.ts` must never use the made-up visitors we test with, or a test only shows that the AI can copy.
 
-The AI picks one (`basis` in `engine.ts`) after choosing its quotes and before writing the read:
+A reply that reads out ten words in a row of its instructions, or a name from its form, is refused (`leaks` in
+`engine.ts`). The instructions hold no secrets, and they are in this public repository anyway.
 
-- `repeats`: the same move with two people. The server checks that there are quotes of what the visitor did with each.
-  If not, it's sent back once and the choice is taken away. If the second try fails too, nothing is shown and the
-  visitor is asked to send their message again.
-- `one_person`: the same move at two times with one person. Said as one story, not a habit.
-- `varies`: nothing repeats.
-- `not_theirs`: mostly what life or other people did.
-
-At question 10 it can also say plainly that it doesn't see anything repeat (`unclear`), unless it knows what they did
-with two people.
-
-### What the server keeps track of
-
-With each reply the AI lists the people so far and copies the visitor's own words for what they did with each
-(`they_did`). Only words the visitor really typed are kept (`movesOf`). With each question it says which part of their
-dating life it asks about (`area`) and whether it's about someone else (`about`). The limits are in `limits.ts`:
-
-- At most 3 questions about one part, and never 3 in a row about one person (`maxPerArea`, `maxAreaInRow`). Asking the
-  same thing about someone else is fine, because that is how a pattern shows.
-- 3 parts before a read (`minAreas`), or 2 once it knows what they did with two people (`minAreasTwoPeople`). A part
-  counts only if the answer said something.
-- After 5 questions about one person it is told to ask about someone else (`otherPersonBy`), at most twice
-  (`maxOtherPerson`), and never once they've said there is nobody.
-- With one person, a read is possible from question 7 (`onePersonFrom`). With nobody named by question 5
-  (`nobodyFrom`) it may end honestly: some people have nobody to tell about, and some only joke, advertise or test it.
-- A reply that reads out ten words in a row of its instructions, or a name from its form, is refused (`leaks` in
-  `engine.ts`). The instructions hold no secrets, and they are in this public repository anyway.
-- "I don't want to talk about it" closes that subject for the rest of the chat (`LEAVE_IT`; English, Hinglish and
-  Hindi). It is a note to the AI, not a check on its question, but that answer can't be quoted.
-
-What it can't check: whether two moments really are the same kind, and whether the AI's labels are right. The server
-knows the words are the visitor's, not that the AI understood them.
-
-## When it asks more, and when it moves on
+## Not asking the same thing again
 
 From the team's test on 28 December: the chat kept asking how they felt in other words, even after "I don't know".
 
-- **Two questions about one moment.** One to open it and one that takes the story forward. Then it goes to another
-  person, another time or how something started.
 - **Feelings are one question, however it's worded.** "How did that feel?", "What was going through your head?" and
-  "Why do you think you did that?" count as the same. At most twice a chat (`maxFeelings` in `limits.ts`), about two
-  different moments, never two questions in a row.
-- **"I don't know" is an answer.** The chat leaves that moment. If the question was about feelings, it doesn't ask
+  "Why do you think you did that?" count as the same. At most twice a chat (`maxFeelings` in `limits.ts`), and never two
+  questions in a row.
+- **"I don't know" is an answer.** The chat doesn't ask for that again. If the question was about feelings, it doesn't ask
   about feelings again in that chat. "i dont know how i felt" and "pata nahi kaisa laga" count too.
 - **"You already asked me that"** gets a short sorry and something new.
+- **"I don't want to talk about it"** closes that subject for the rest of the chat (`LEAVE_IT`; English, Hinglish and
+  Hindi). It is a note to the AI, not a check on its question, but that answer can't be quoted.
 
-The AI is told this in WHEN TO ASK MORE, AND WHEN TO MOVE ON in `rules.ts`, and before each question the server tells
-it what's off limits now (`mustMoveOn` and `noMoreFeelings` in `engine.ts`). The AI also says with each question
-whether it asks for facts or feelings and whether it stays on the same moment. A question that breaks the rule, or
-repeats an earlier one in other words (`sameAsk`), is sent back once. If the second try breaks it too, that one goes out, because a
-repeat is better than no reply. The wording checks know English, Hinglish and Hindi. For other languages they rely on
-what the AI says about its own question.
+A question that asks about feelings when it shouldn't, or repeats an earlier one in other words (`sameAsk`), is sent back
+once. If the second try breaks it too, that one goes out, because a repeat is better than no reply. The wording checks
+know English, Hinglish and Hindi. For other languages they rely on what the AI says about its own question (`asks`).
 
 ## Other languages
 

@@ -11,21 +11,12 @@ export const CAPS = {
   minWords: 20,
   /** How often a chat may ask how they felt, what they were thinking or why. To them that is one question. */
   maxFeelings: 2,
-  /** Questions about one part of their dating life (see AREAS in guide.ts), in all and in a row. */
-  maxPerArea: 3,
-  maxAreaInRow: 2,
-  /** Parts it has heard something about before it may give a pattern: fewer once we know what they did with two people. */
-  minAreas: 3,
-  minAreasTwoPeople: 2,
-  /** From here on, a chat that has only heard about one person asks about someone else, this many times at most. */
-  otherPersonBy: 5,
+  /** How often the chat may ask for the same missing thing (see missing in engine.ts). */
+  maxPerNeed: 2,
+  /** How often it may ask if there was anyone else. Plenty of people have one relationship to talk about. */
   maxOtherPerson: 2,
-  /** Plenty of people have one relationship to talk about, or none. From here on that is enough for an honest ending. */
-  onePersonFrom: 7,
   /** With nobody named by now it may stop asking: some have nobody to tell about, some only joke, advertise or test it. */
   nobodyFrom: 5,
-  /** Times the read can be redone after "that's not really me". */
-  maxRevisions: 1,
   /** Messages they can send after the read. */
   maxAfter: 4,
   /** Requests one chat can make: 10 answers, 4 messages after the read, and a couple of retries on a bad connection. */
@@ -34,8 +25,8 @@ export const CAPS = {
   replyMs: 32_000,
   /** After this long, one attempt is given up and started again: most replies take 2 to 7 seconds. */
   attemptMs: 10_000,
-  /** Writing the pattern takes longer than asking a question. */
-  readAttemptMs: 15_000,
+  /** The ending takes longer, because the AI thinks harder about that one message. */
+  readAttemptMs: 20_000,
   /** With less than this left there is no point in starting another. */
   minAttemptMs: 3_000,
   /** How long someone can come back to a chat. The browser forgets it after this too. */
