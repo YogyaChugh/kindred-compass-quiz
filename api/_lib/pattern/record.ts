@@ -21,6 +21,7 @@ export function transcriptOf(chat: Chat): ChatLine[] {
 export function statusOf(chat: Chat, said: Said): string {
   if (said.support) return "support";
   if (chat.ended) return "ended_insults";
+  if (chat.nothing) return "unclear";
   if (said.open) return chat.read ? "pattern_given" : "in_progress";
   return chat.read ? "finished" : "unclear";
 }

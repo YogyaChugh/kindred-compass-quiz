@@ -23,7 +23,7 @@ const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replac
 /** Only the pattern the AI wrote. No quotes and nothing else from the chat. */
 export function patternEmail(read: ReadReply, siteUrl: string) {
   const name = read.name.replace(/\s+/g, " ").trim();
-  const parts = [`${read.mirror.trim()} ${read.insight.trim()}`, `${read.nudge.trim()} ${read.closing.trim()}`];
+  const parts = [read.mirror.trim(), read.nudge.trim()];
   const why = "You got this once because this address was typed in at the end of a Meant2Bae pattern chat.";
   return {
     subject: `Your dating pattern: ${name}`,
