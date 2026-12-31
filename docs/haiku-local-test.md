@@ -7,7 +7,7 @@ Runs 12 made-up visitors through the chat with sub agents. It uses your Claude p
 ## Set up
 
 1. In a separate folder: `git clone --branch claude/haiku-test https://github.com/YogyaChugh/kindred-compass-quiz.git pattern-test`, then `cd pattern-test` and `npm install`.
-2. `npx vitest run api/pattern.test.ts`. All tests should pass. If one fails, stop and report it.
+2. `npm test`. All tests should pass, the 81 for the pattern chat included. Two of those (OpenRouter replies, with a fake key and no real call) could not run where this was built, so look at them. If any test fails, stop and report it.
 3. Set `PATTERN_RUN` to a new empty folder. Every command below needs it.
 
 ## Run
