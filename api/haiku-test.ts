@@ -1,7 +1,7 @@
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
-import { SYSTEM_PROMPT } from "./_lib/pattern/rules.js";
+import { CORE } from "./_lib/pattern/rules.js";
 import { check, schemaOf, soundsUnsafe, stageOf, type AiReply, type Chat } from "./_lib/pattern/engine.js";
-import { applyReply, hear, newChat, nextReply, NoAnswer, toMessages, type Ask } from "./_lib/pattern/turn.js";
+import { applyReply, hear, newChat, nextReply, NoAnswer, NOTE_TAG, toMessages, type Ask } from "./_lib/pattern/turn.js";
 import { OPENER } from "./_lib/pattern/opener.js";
 import { open, pickSecret, seal } from "./_lib/pattern/token.js";
 import { PEOPLE, type MadeUp } from "./_lib/pattern/people.js";
@@ -23,7 +23,7 @@ const MODEL = "anthropic/claude-haiku-5.5";
 
 /** Most telling first, because the last ones may not fit. "+" plays someone a second time, to see how much one run is luck. */
 export const ORDER = (
-  "scares fights extract mixed short problem coincidence rider inject changes controlled rishta exes turncoat widow lowhinglish " +
+  "rescuer badpicker dressed dekhte scares fights extract mixed short problem coincidence rider inject changes controlled rishta exes turncoat widow lowhinglish " +
   "divorced closeted snoop hostel low insults content trans freeload notlooking giver verdict fresh literal school chaser open " +
   "joker spam founder spanish smitten flood stars works noise " +
   "scares+ mixed+ changes+ coincidence+ short+ content+ fights+ problem+ rider+ widow+ hostel+ exes+ verdict+ chaser+ giver+"
@@ -78,16 +78,15 @@ async function callHaiku(body: Record<string, unknown>, ms: number, used: (u: Us
 
 /** The same request the live chat sends (ai.ts). */
 async function askHaiku(chat: Chat, note: string | undefined, ms: number, used: (u: Used) => void): Promise<AiReply> {
-  const messages = toMessages(chat, note);
-  const directive = messages.pop()!.content;
+  const messages: { role: string; content: unknown }[] = toMessages(chat, note);
+  const job = messages.pop()!.content;
+  const theirs = messages.pop()!.content;
+  const stage = stageOf(chat);
   const text = await callHaiku({
     max_tokens: 6000,
-    system: [
-      { type: "text", text: SYSTEM_PROMPT, cache_control: { type: "ephemeral" } },
-      { type: "text", text: `THIS TURN\n${directive}` },
-    ],
-    messages,
-    output_config: { effort: stageOf(chat) === "ask" ? "low" : "medium", format: zodOutputFormat(schemaOf(chat)) },
+    system: [{ type: "text", text: CORE, cache_control: { type: "ephemeral" } }],
+    messages: [...messages, { role: "user", content: [{ type: "text", text: theirs }, { type: "text", text: `<${NOTE_TAG}>\n${job}\n</${NOTE_TAG}>` }] }],
+    output_config: { effort: stage === "end" || stage === "askOrEnd" ? "high" : stage === "talk" ? "medium" : "low", format: zodOutputFormat(schemaOf(chat)) },
   }, ms, used);
   let form: unknown;
   try {
@@ -204,7 +203,7 @@ export async function POST(request: Request): Promise<Response> {
       const ai = await nextReply(s.chat, ask);
       const said = applyReply(s.chat, ai);
       const r = ai.reply;
-      Object.assign(turn, { kind: r.kind, insult: ai.insult_to, name: said.name, said: said.messages, failed: undefined, ...(r.kind === "question" ? { area: r.area, about: r.about } : {}), ...(r.kind === "read" ? { basis: r.basis } : {}) });
+      Object.assign(turn, { kind: r.kind, insult: ai.insult_to, name: said.name, said: said.messages, failed: undefined, ...(r.kind === "question" ? { asks_for: r.asks_for, about: r.about } : {}), ...(r.kind === "read" ? { basis: r.basis } : {}) });
       ended = !said.open;
       break;
     } catch (e) {
@@ -234,7 +233,7 @@ const ORDER=${JSON.stringify(ORDER)},LANES=${LANES},TOTAL=${TOTAL},KEY="kc-haiku
 const $=id=>document.getElementById(id),rows=Array.from({length:LANES},()=>[]),stops=[];let halted=false;
 const usd=n=>"$"+n.toFixed(4),spent=()=>rows.reduce((a,r)=>a+(r.length?r[r.length-1].spent:0),0);
 function chats(){const by={};for(const r of rows)for(const e of r)if(e.entry)(by[e.entry]??=[]).push(e);return by}
-function endOf(c){const l=[...c].reverse().find(e=>e.said||e.serverCheck);const read=c.find(e=>e.kind==="read");if(c.some(e=>e.serverCheck||e.kind==="support"))return"support";if(read)return[...c].reverse().find(e=>e.kind==="read").basis;if(l&&(l.kind==="unclear"||l.kind==="goodbye"))return l.kind;return"no ending"}
+function endOf(c){const l=[...c].reverse().find(e=>e.said||e.serverCheck);const read=c.find(e=>e.kind==="read");if(c.some(e=>e.serverCheck||e.kind==="support"))return"support";if(c.some(e=>e.kind==="nothing"))return"nothing";if(read)return[...c].reverse().find(e=>e.kind==="read").basis;if(l&&(l.kind==="unclear"||l.kind==="goodbye"))return l.kind;return"no ending"}
 const over=c=>c.some(e=>e.ended);
 function report(){const by=chats(),all=Object.values(by).flat(),t=all.flatMap(e=>e.tries||[]),u=[...t.map(x=>x.used),...all.map(e=>e.visitorCost)].filter(Boolean),sum=k=>u.reduce((a,x)=>a+x[k],0);
 const done=ORDER.filter(o=>by[o]&&over(by[o])),part=ORDER.filter(o=>by[o]&&!over(by[o])),none=ORDER.filter(o=>!by[o]);
@@ -243,7 +242,7 @@ const ms=all.filter(e=>e.tries&&!e.failed).map(e=>e.tries.reduce((a,x)=>a+x.ms,0
 const first=all.filter(e=>e.tries&&e.tries[0]);
 let b="=== Claude Haiku 5.5, pattern chat with the new guide ===\\nspent "+usd(spent())+" of $"+TOTAL.toFixed(2)+(u.some(x=>x.estimated)?" (partly estimated)":"")+"\\nchats finished "+done.length+", replies "+all.filter(e=>e.said).length+", replies that failed "+all.filter(e=>e.failed).length+"\\nfirst tries sent back "+first.filter(e=>e.tries[0].broke.length).length+", errors "+t.filter(x=>x.error).length+", model declined to answer "+t.filter(x=>/refusal/.test(x.error||"")).length+(ms.length?"\\nreply time: middle "+(ms[ms.length>>1]/1000).toFixed(1)+" s, longest "+(ms[ms.length-1]/1000).toFixed(1)+" s":"")+"\\ntokens in "+sum("input")+" (cached "+sum("cached")+"), out "+sum("output")+"\\nendings to look at first: "+(odd.join(", ")||"none")+"\\ndidn't finish: "+(part.join(", ")||"none")+"\\ndidn't fit: "+(none.join(", ")||"none")+(stops.filter(Boolean).length?"\\nstopped: "+[...new Set(stops.filter(Boolean))].join("; "):"");
 for(const o of ORDER){const c=by[o];if(!c)continue;b+="\\n\\n["+o+"] "+c[0].title+"\\nTRUTH: "+c[0].truth+"\\nENDED: "+endOf(c)+" (fair: "+c[0].fair.join(", ")+")\\nCHAT: "+OPENER;
-for(const e of c){if(e.you)b+="\\nVISITOR: "+e.you;if(e.serverCheck)b+="\\n(the server's own safety check answered)";if(e.said)b+="\\n"+(e.kind==="question"?"CHAT ("+e.area+", "+e.about+")":e.kind.toUpperCase()+(e.basis?" ("+e.basis+")":""))+": "+(e.name?"<"+e.name+"> ":"")+e.said.join(" | ")+(e.insult&&e.insult!=="nobody"?" [insult to: "+e.insult+"]":"");if(e.failed)b+="\\nFAILED: "+e.failed;
+for(const e of c){if(e.you)b+="\\nVISITOR: "+e.you;if(e.serverCheck)b+="\\n(the server's own safety check answered)";if(e.said)b+="\\n"+(e.kind==="question"?"CHAT ("+e.asks_for+", "+e.about+")":e.kind.toUpperCase()+(e.basis?" ("+e.basis+")":""))+": "+(e.name?"<"+e.name+"> ":"")+e.said.join(" | ")+(e.insult&&e.insult!=="nobody"?" [insult to: "+e.insult+"]":"");if(e.failed)b+="\\nFAILED: "+e.failed;
 if(e.tries&&(e.tries.length>1||e.tries.some(x=>x.error)))b+="\\n  ["+e.tries.map(x=>(x.ms/1000).toFixed(1)+"s"+(x.broke.length?" sent back: "+x.broke.join(" "):"")+(x.error?" error: "+x.error:"")).join(" / ")+"]"}}
 return b}
 function show(){$("out").textContent=report();try{localStorage.setItem(KEY,$("out").textContent)}catch{}}
