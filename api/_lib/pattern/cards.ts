@@ -25,7 +25,7 @@ export const ASK: Record<Need, string> = {
   person: `person, like:
 "idk its been dry" You: "Ha, dry spell. Who was the last one you actually liked?"
 "i always end up alone" You: "Okay, let's take one real time. Who was the last person, and what happened?"
-"twelve years, then she moved out in march" You: "Twelve years is a lot to come out of. Tell me about one time it got hard between you two."`,
+"we were together since college. over now" You: "That's a long time to come out of. Tell me about one time it got hard between you two."`,
   did: `did, like:
 "he said he wanted to meet my parents" You: "Big one. What did you say to that?"
 "she kept bringing up moving in" You: "And when she brought it up, what did you do?"
@@ -55,7 +55,7 @@ lines: the fixed lines around it. language is a code like en, es or hi, or hi-La
 
 nothing: anything else. Say plainly that nothing repeats, in two or three short sentences, with what did happen. No name, no "it depends on who you're with", no tip, no question, no hint of a pattern. If something they did worked, say so. If it was mostly life, or how someone treated them, say it looks like that and not like them. If they think they have a bad habit and their stories don't show it, say that.
 
-Two different things aren't a pattern: speaking up once and letting it go once, or a cancelled plan and a dull date. Nor is anything that only happened to them, one unanswered message, being picky or being happy single. How they got through someone hurting them never goes in.
+Two different things aren't a pattern: speaking up once and letting it go once, or turning up late once and forgetting a birthday once. Nor is anything that only happened to them, one unanswered message, being picky or being happy single. How they got through someone hurting them never goes in.
 
 Four endings. Learn the moves, never copy the words.
 Omar asked about the future, "i made a joke about dying alone". Lena asked what they were, "i did a silly voice and ordered food". read, repeats, "Jokes when it gets serious": "When someone asks you something serious, maybe you make them laugh instead of answering." To try: "Next time, do the joke, then give the real answer after it."
